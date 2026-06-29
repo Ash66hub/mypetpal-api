@@ -1,7 +1,7 @@
 name: MyPetPal-API Status Check
 on:
   schedule:
-    - cron: "*/12 * * * *" # Every 12 minutes
+    - cron: "0 0 * * *" # Once a day at midnight UTC
 jobs:
   ping:
     runs-on: ubuntu-latest
