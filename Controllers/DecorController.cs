@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using mypetpal.Auth;
 using mypetpal.Models;
 using mypetpal.Services.Contracts;
 
@@ -29,6 +30,8 @@ namespace mypetpal.Controllers
         [HttpPost]
         public async Task<IActionResult> SaveDecor([FromQuery] long userId, [FromBody] List<DecorInstance> instances)
         {
+            if (!User.IsUser(userId)) return Forbid();
+
             try
             {
                 await _decorService.SaveDecorForUserAsync(userId, instances);

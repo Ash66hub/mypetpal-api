@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using mypetpal.Auth;
 using mypetpal.dbContext;
 using mypetpal.Models;
 
 namespace mypetpal.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class MiniGameScoresController : ControllerBase
@@ -19,6 +22,8 @@ namespace mypetpal.Controllers
         [HttpGet("{userId}")]
         public async Task<ActionResult<MiniGameScore>> Get(long userId)
         {
+            if (!User.IsUser(userId)) return Forbid();
+
             var score = await _context.MiniGameScores
                 .FirstOrDefaultAsync(s => s.UserId == userId);
 
@@ -33,6 +38,8 @@ namespace mypetpal.Controllers
         [HttpPost("{userId}/save-the-junk")]
         public async Task<IActionResult> UpdateSaveTheJunk(long userId, [FromBody] HighScoreRequest request)
         {
+            if (!User.IsUser(userId)) return Forbid();
+
             var score = await _context.MiniGameScores
                 .FirstOrDefaultAsync(s => s.UserId == userId);
 

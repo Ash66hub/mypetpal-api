@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.SignalR;
+using mypetpal.Auth;
 using mypetpal.dbContext;
 using mypetpal.Hubs;
 using mypetpal.Models;
@@ -11,7 +12,7 @@ namespace mypetpal.MinimalApiEndpoints
     {
         public static void MapSocialEndpoints(this IEndpointRouteBuilder app)
         {
-            var social = app.MapGroup("social");
+            var social = app.MapGroup("social").RequireAuthorization();
             var onlineThreshold = TimeSpan.FromMinutes(1);
 
             static async Task<string?> ResolveSignedProfilePictureUrl(
@@ -74,7 +75,7 @@ namespace mypetpal.MinimalApiEndpoints
                 }
 
                 return result;
-            });
+            }).RequireCallerIs("currentUserId");
 
             // Send request
             social.MapPost("request", async (long userId, long targetId, ApplicationDbContext db, IHubContext<SocialHub> hubContext) => {
@@ -93,6 +94,7 @@ namespace mypetpal.MinimalApiEndpoints
 
                 var sender = await db.Users.FindAsync(userId);
                 if (sender == null) return Results.NotFound("Sender not found.");
+                if (!await db.Users.AnyAsync(u => u.UserId == targetId)) return Results.NotFound("User not found.");
 
                 var friendship = new Friendship { UserId = userId, FriendId = targetId, Status = FriendshipStatus.Pending };
                 db.Friendships.Add(friendship);
@@ -102,7 +104,7 @@ namespace mypetpal.MinimalApiEndpoints
                 await hubContext.Clients.Group(targetId.ToString()).SendAsync("ReceiveFriendRequest", sender.Username);
 
                 return Results.Ok(friendship);
-            });
+            }).RequireCallerIs("userId");
 
             // List friends
             social.MapGet("list", async (long userId, ApplicationDbContext db, IProfilePictureStorageService storageService) => {
@@ -138,7 +140,7 @@ namespace mypetpal.MinimalApiEndpoints
                 }
 
                 return result;
-            });
+            }).RequireCallerIs("userId");
 
             // Pending requests (incoming)
             social.MapGet("pending", async (long userId, ApplicationDbContext db, IProfilePictureStorageService storageService) => {
@@ -170,11 +172,11 @@ namespace mypetpal.MinimalApiEndpoints
                 }
 
                 return result;
-            });
+            }).RequireCallerIs("userId");
 
             // Respond to request
-            social.MapPost("respond", async (long requestId, bool accept, IFriendshipService friendshipService, IHubContext<SocialHub> hubContext) => {
-                var result = await friendshipService.RespondToRequestAsync(requestId, accept);
+            social.MapPost("respond", async (long requestId, bool accept, HttpContext http, IFriendshipService friendshipService, IHubContext<SocialHub> hubContext) => {
+                var result = await friendshipService.RespondToRequestAsync(requestId, http.User.GetUserId()!.Value, accept);
                 if (result.IsNotFound) return Results.NotFound();
                 if (result.IsFriendLimitReached) return Results.BadRequest("One of the pet pals has reached the 25 limit.");
 
@@ -188,7 +190,7 @@ namespace mypetpal.MinimalApiEndpoints
             });
 
             // Remove friend
-            social.MapDelete("remove", async (long userId, long friendId, ApplicationDbContext db) => {
+            social.MapDelete("remove", async (long userId, long friendId, ApplicationDbContext db, HubConnections hubConnections) => {
                 var friendship = await db.Friendships.FirstOrDefaultAsync(f => 
                     (f.UserId == userId && f.FriendId == friendId) || 
                     (f.UserId == friendId && f.FriendId == userId));
@@ -197,12 +199,21 @@ namespace mypetpal.MinimalApiEndpoints
 
                 db.Friendships.Remove(friendship);
                 await db.SaveChangesAsync();
+
+                await db.VisitInvitations
+                    .Where(v => (v.SenderId == userId && v.ReceiverId == friendId) || (v.SenderId == friendId && v.ReceiverId == userId))
+                    .Where(v => v.Status == InvitationStatus.Pending || v.Status == InvitationStatus.Accepted)
+                    .ExecuteUpdateAsync(s => s.SetProperty(v => v.Status, InvitationStatus.Expired));
+                await hubConnections.EvictFromRoomAsync(userId.ToString(), friendId.ToString());
+                await hubConnections.EvictFromRoomAsync(friendId.ToString(), userId.ToString());
+
                 return Results.Ok();
-            });
+            }).RequireCallerIs("userId");
 
             // Send space visit invitation
             social.MapPost("visit-invite", async (long senderId, long receiverId, ApplicationDbContext db, IHubContext<SocialHub> hubContext) => {
                 if (senderId == receiverId) return Results.BadRequest("Self-inviting is not allowed.");
+                if (!await AreFriends(db, senderId, receiverId)) return Results.Forbid();
 
                 var existing = await db.VisitInvitations.FirstOrDefaultAsync(v => 
                     v.SenderId == senderId && v.ReceiverId == receiverId && v.Status == InvitationStatus.Pending);
@@ -218,7 +229,7 @@ namespace mypetpal.MinimalApiEndpoints
                 await hubContext.Clients.Group(receiverId.ToString()).SendAsync("ReceiveVisitInvite", sender?.Username);
 
                 return Results.Ok(invitation);
-            });
+            }).RequireCallerIs("senderId");
 
             // Get pending visit invitations for a user
             social.MapGet("visit-invites", async (long userId, ApplicationDbContext db, IProfilePictureStorageService storageService) => {
@@ -251,12 +262,14 @@ namespace mypetpal.MinimalApiEndpoints
                 }
 
                 return result;
-            });
+            }).RequireCallerIs("userId");
 
             // Respond to visit invitation
-            social.MapPost("visit-respond", async (long inviteId, bool accept, ApplicationDbContext db, IHubContext<SocialHub> hubContext) => {
+            social.MapPost("visit-respond", async (long inviteId, bool accept, HttpContext http, ApplicationDbContext db, IHubContext<SocialHub> hubContext) => {
                 var invite = await db.VisitInvitations.FindAsync(inviteId);
-                if (invite == null) return Results.NotFound();
+                if (invite == null || invite.Status != InvitationStatus.Pending || !http.User.IsUser(invite.ReceiverId))
+                    return Results.NotFound();
+                if (accept && !await AreFriends(db, invite.SenderId, invite.ReceiverId)) return Results.Forbid();
 
                 invite.Status = accept ? InvitationStatus.Accepted : InvitationStatus.Declined;
                 
@@ -270,5 +283,9 @@ namespace mypetpal.MinimalApiEndpoints
                 return Results.Ok();
             });
         }
+
+        private static Task<bool> AreFriends(ApplicationDbContext db, long a, long b) =>
+            db.Friendships.AnyAsync(f => f.Status == FriendshipStatus.Accepted
+                && ((f.UserId == a && f.FriendId == b) || (f.UserId == b && f.FriendId == a)));
     }
 }

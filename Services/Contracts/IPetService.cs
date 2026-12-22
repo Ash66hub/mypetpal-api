@@ -14,6 +14,7 @@ namespace mypetpal.Services.Contracts
 
         Task<PetAttributes?> UpdatePetAsync(long petId, PetAttributes updatedPet);
 
+        Task<bool> IsOwnerAsync(long petId, long userId);
         Task<bool> DeletePetAsync(long petId);
     }
 }

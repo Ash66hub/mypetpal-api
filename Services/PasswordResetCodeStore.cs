@@ -5,8 +5,11 @@ namespace mypetpal.Services
 {
     public class PasswordResetCodeStore : IPasswordResetCodeStore
     {
+        private const int MaxAttempts = 5;
+
         private sealed class Entry
         {
+            public int Attempts;
             public required string Code { get; set; }
             public required DateTime ExpiresAtUtc { get; set; }
         }
@@ -42,7 +45,7 @@ namespace mypetpal.Services
                 return false;
             }
 
-            if (entry.ExpiresAtUtc < DateTime.UtcNow)
+            if (entry.ExpiresAtUtc < DateTime.UtcNow || Interlocked.Increment(ref entry.Attempts) > MaxAttempts)
             {
                 _cache.Remove(GetKey(normalizedEmail));
                 return false;

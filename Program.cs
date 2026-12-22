@@ -5,13 +5,14 @@ using Microsoft.IdentityModel.Tokens;
 using mypetpal.dbContext;
 using mypetpal.Services;
 using mypetpal.Services.Contracts;
-using System.Text;
 using Microsoft.OpenApi.Models;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.SignalR;
 using mypetpal.Hubs;
 using mypetpal.Models;
 using mypetpal.MinimalApiEndpoints;
+using mypetpal.Auth;
+using Microsoft.AspNetCore.Authorization;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -105,11 +106,14 @@ builder.Services.AddScoped<IExperienceService, ExperienceService>();
 builder.Services.AddScoped<IFriendshipService, FriendshipService>();
 builder.Services.AddHostedService<PlayerExperienceWorker>();
 builder.Services.AddHttpClient();
+builder.Services.AddSingleton<TokenService>();
+builder.Services.AddSingleton<HubConnections>();
 
 // JWT Authorization
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -117,15 +121,69 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
+            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+            IssuerSigningKey = new SymmetricSecurityKey(JwtKey.Read(builder.Configuration))
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                // Health checks and sign-in must not depend on a token, or on the database to check one
+                if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() != null)
+                {
+                    context.NoResult();
+                    return Task.CompletedTask;
+                }
+
+                // Browsers can't set headers on WebSockets, so SignalR sends the token in the query
+                var path = context.HttpContext.Request.Path;
+                var token = context.Request.Query["access_token"].ToString();
+                if (token.Length > 0 && (path.StartsWithSegments("/socialHub") || path.StartsWithSegments("/gameHub")))
+                {
+                    context.Token = token;
+                }
+
+                return Task.CompletedTask;
+            },
+            OnTokenValidated = async context =>
+            {
+                var userId = context.Principal.GetUserId();
+                if (userId == null)
+                {
+                    context.Fail("The token does not identify a user.");
+                    return;
+                }
+
+                var services = context.HttpContext.RequestServices;
+                var passwordHash = await services.GetRequiredService<ApplicationDbContext>().Users
+                    .AsNoTracking()
+                    .Where(u => u.UserId == userId)
+                    .Select(u => u.Password)
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                var stamp = context.Principal?.FindFirst(TokenService.StampClaim)?.Value;
+                if (passwordHash == null
+                    || !services.GetRequiredService<TokenService>().IsStampValid(userId.Value, passwordHash, stamp))
+                {
+                    context.Fail("The session is no longer valid.");
+                }
+            }
         };
     });
    
  
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // Endpoints need a signed-in user unless they opt out with AllowAnonymous
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+});
 
 var app = builder.Build();
+
+// Fail the deploy, rather than the first request, if the signing key is unusable
+JwtKey.Read(app.Configuration);
 
 app.UseSwagger();
 app.UseSwaggerUI();
@@ -142,7 +200,8 @@ app.MapHub<GameHub>("/gameHub");
 app.MapSocialEndpoints();
 
 // This allows both standard browser (GET) and pings (HEAD)
-app.MapMethods("/health", new[] { "GET", "HEAD" }, () => Results.Ok("Healthy"));
+app.MapMethods("/health", new[] { "GET", "HEAD" }, () => Results.Ok("Healthy"))
+    .AllowAnonymous();
 
 // DB migration.
 if (app.Environment.IsProduction()) 
