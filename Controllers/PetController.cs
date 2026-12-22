@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using mypetpal.Auth;
 using mypetpal.Models;
 using mypetpal.Services.Contracts;
 
@@ -33,6 +34,8 @@ namespace mypetpal.Controllers
                 {
                     return BadRequest("Provide either userId or id.");
                 }
+
+                if (!User.IsUser(resolvedUserId.Value)) return Forbid();
 
                 var newPet = await _petService.CreatePetAsync(petAttributes, resolvedUserId.Value);
                 return CreatedAtAction(nameof(GetPetById), new { petId = newPet.PetId }, newPet);
@@ -85,6 +88,8 @@ namespace mypetpal.Controllers
         [HttpPatch("{petId}")]
         public async Task<IActionResult> UpdatePet(long petId, [FromBody] PetAttributes updatedPet)
         {
+            if (!await CallerOwnsPet(petId)) return Forbid();
+
             var pet = await _petService.UpdatePetAsync(petId, updatedPet);
             if (pet == null)
             {
@@ -98,6 +103,8 @@ namespace mypetpal.Controllers
         [HttpDelete("{petId}")]
         public async Task<IActionResult> DeletePet(long petId)
         {
+            if (!await CallerOwnsPet(petId)) return Forbid();
+
             var result = await _petService.DeletePetAsync(petId);
             if (!result)
             {
@@ -105,6 +112,11 @@ namespace mypetpal.Controllers
             }
 
             return NoContent();
+        }
+
+        private async Task<bool> CallerOwnsPet(long petId)
+        {
+            return User.GetUserId() is long callerId && await _petService.IsOwnerAsync(petId, callerId);
         }
 
         private async Task<long?> ResolveUserId(long? userId, string? id)

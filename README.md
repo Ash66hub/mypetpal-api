@@ -45,6 +45,7 @@ For the full app to work end-to-end, build and run this API first, then build/ru
 This repo ignores local app settings files that can contain secrets or machine-specific values.
 
 1. Copy `appsettings.Development.example.json` to `appsettings.Development.json`.
+   Replace `Jwt:Key` with your own value from `openssl rand -base64 48`. The API won't start with the sample key. In production, set it as `Jwt__Key`.
 2. Update local values (for example, connection string and secrets) in your copied file.
 
 Tracked template:

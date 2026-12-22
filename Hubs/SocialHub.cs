@@ -1,10 +1,14 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using System.Threading.Tasks;
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using mypetpal.Auth;
+using mypetpal.Models;
 
 namespace mypetpal.Hubs
 {
+    [Authorize]
     public class SocialHub : Hub
     {
         public class RoomDecorSyncItem
@@ -15,11 +19,26 @@ namespace mypetpal.Hubs
             public string Rotation { get; set; } = "SE";
         }
 
-        private readonly mypetpal.dbContext.ApplicationDbContext _db;
+        private const string UsernameItem = "username";
 
-        public SocialHub(mypetpal.dbContext.ApplicationDbContext db)
+        private readonly mypetpal.dbContext.ApplicationDbContext _db;
+        private readonly HubConnections _connections;
+
+        public SocialHub(mypetpal.dbContext.ApplicationDbContext db, HubConnections connections)
         {
             _db = db;
+            _connections = connections;
+        }
+
+        public static string RoomGroup(string roomOwnerId) => $"room_{roomOwnerId}";
+
+        public override async Task OnConnectedAsync()
+        {
+            var callerId = Context.GetCallerId();
+            var uid = long.Parse(callerId);
+            Context.Items[UsernameItem] = await _db.Users.Where(u => u.UserId == uid).Select(u => u.Username).FirstOrDefaultAsync();
+            _connections.Add(Context, callerId);
+            await base.OnConnectedAsync();
         }
 
         // Tracks active connections per user
@@ -41,6 +60,7 @@ namespace mypetpal.Hubs
 
         public async Task JoinUserGroup(string userId)
         {
+            userId = Context.RequireSelf(userId);
             await Groups.AddToGroupAsync(Context.ConnectionId, userId);
             
             // Track Presence
@@ -68,11 +88,14 @@ namespace mypetpal.Hubs
 
         public async Task LeaveUserGroup(string userId)
         {
+            userId = Context.RequireSelf(userId);
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, userId);
         }
 
         public override async Task OnDisconnectedAsync(System.Exception? exception)
         {
+            _connections.Remove(Context.ConnectionId);
+
             if (ConnectionToUser.TryRemove(Context.ConnectionId, out var userId))
             {
                 UserPresence.AddOrUpdate(userId, 0, (_, count) => Math.Max(0, count - 1));
@@ -97,53 +120,91 @@ namespace mypetpal.Hubs
             await base.OnDisconnectedAsync(exception);
         }
 
-        public async Task NotifyFriendRequest(string targetUserId, string senderUsername)
-        {
-            await Clients.Group(targetUserId).SendAsync("ReceiveFriendRequest", senderUsername);
-        }
-
-        public async Task NotifyRequestAccepted(string targetUserId, string friendUsername)
-        {
-            await Clients.Group(targetUserId).SendAsync("FriendRequestAccepted", friendUsername);
-        }
-
         public async Task JoinRoom(string roomOwnerId, string userId)
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, $"room_{roomOwnerId}");
+            userId = Context.RequireSelf(userId);
+            if (roomOwnerId != userId && !await IsInvited(roomOwnerId, userId))
+            {
+                throw new HubException("You have not been invited to this room.");
+            }
+
+            await Groups.AddToGroupAsync(Context.ConnectionId, RoomGroup(roomOwnerId));
+            _connections.JoinRoom(Context.ConnectionId, roomOwnerId);
             
             // Notify everyone already in the room (especially the host) that a new user joined
-            await Clients.GroupExcept($"room_{roomOwnerId}", Context.ConnectionId)
+            await Clients.GroupExcept(RoomGroup(roomOwnerId), Context.ConnectionId)
                 .SendAsync("UserJoinedRoom", userId);
         }
 
         public async Task LeaveRoom(string roomOwnerId)
         {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"room_{roomOwnerId}");
-            if (ConnectionToUser.TryGetValue(Context.ConnectionId, out var userId))
-            {
-                await Clients.Group($"room_{roomOwnerId}").SendAsync("UserLeftRoom", userId);
-            }
+            if (!_connections.LeaveRoom(Context.ConnectionId, roomOwnerId)) return;
+
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, RoomGroup(roomOwnerId));
+            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("UserLeftRoom", Context.GetCallerId());
         }
 
         public async Task SyncPetPosition(string roomOwnerId, double x, double y, string userId)
         {
-            await Clients.Group($"room_{roomOwnerId}").SendAsync("PetPositionSynced", userId, x, y);
+            userId = Context.RequireSelf(userId);
+            RequireInRoom(roomOwnerId);
+            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("PetPositionSynced", userId, x, y);
         }
 
+        // The username argument is ignored, as the client could claim any name
         public async Task SendRoomMessage(string roomOwnerId, string message, string userId, string username)
         {
-            await Clients.Group($"room_{roomOwnerId}").SendAsync("RoomMessageReceived", userId, username, message);
+            userId = Context.RequireSelf(userId);
+            RequireInRoom(roomOwnerId);
+            await Clients.Group(RoomGroup(roomOwnerId))
+                .SendAsync("RoomMessageReceived", userId, Context.Items[UsernameItem], message);
         }
 
         public async Task SyncRoomDecor(string roomOwnerId, string userId, List<RoomDecorSyncItem> instances)
         {
-            await Clients.Group($"room_{roomOwnerId}").SendAsync("RoomDecorSynced", userId, instances);
+            userId = Context.RequireSelf(userId);
+            RequireOwner(roomOwnerId);
+            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("RoomDecorSynced", userId, instances);
         }
 
         public async Task KickUser(string roomOwnerId, string userIdToKick)
         {
-            // Send directly to the target user's personal group
-            await Clients.Group(userIdToKick).SendAsync("KickedFromRoom", roomOwnerId);
+            RequireOwner(roomOwnerId);
+            if (!long.TryParse(userIdToKick, out var guestId) || userIdToKick == roomOwnerId) return;
+
+            var ownerId = long.Parse(roomOwnerId);
+            await _db.VisitInvitations
+                .Where(v => v.SenderId == ownerId && v.ReceiverId == guestId && v.Status == InvitationStatus.Accepted)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.Status, InvitationStatus.Expired));
+
+            await _connections.EvictFromRoomAsync(roomOwnerId, guestId.ToString());
+        }
+
+        private void RequireInRoom(string roomOwnerId)
+        {
+            if (!_connections.IsInRoom(Context.ConnectionId, roomOwnerId))
+            {
+                throw new HubException("You are not in this room.");
+            }
+        }
+
+        private void RequireOwner(string roomOwnerId)
+        {
+            if (Context.GetCallerId() != roomOwnerId)
+            {
+                throw new HubException("Only the room owner can do that.");
+            }
+        }
+
+        private async Task<bool> IsInvited(string roomOwnerId, string userId)
+        {
+            if (!long.TryParse(roomOwnerId, out var ownerId) || ownerId.ToString() != roomOwnerId) return false;
+
+            var guestId = long.Parse(userId);
+            return await _db.VisitInvitations.AnyAsync(v =>
+                    v.SenderId == ownerId && v.ReceiverId == guestId && v.Status == InvitationStatus.Accepted)
+                && await _db.Friendships.AnyAsync(f => f.Status == FriendshipStatus.Accepted
+                    && ((f.UserId == ownerId && f.FriendId == guestId) || (f.UserId == guestId && f.FriendId == ownerId)));
         }
     }
 }

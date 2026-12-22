@@ -1,12 +1,11 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.Tokens;
+using mypetpal.Auth;
+using mypetpal.Hubs;
 using mypetpal.Models;
 using mypetpal.Services.Contracts;
 
@@ -23,6 +22,8 @@ namespace mypetpal.Controllers
         private readonly IPasswordResetCodeStore _passwordResetCodeStore;
         private readonly ILogger<AuthenticationController> _logger;
         private readonly IHttpClientFactory _httpClientFactory;
+        private readonly TokenService _tokenService;
+        private readonly HubConnections _hubConnections;
 
         public AuthenticationController(
             IConfiguration configuration,
@@ -30,7 +31,9 @@ namespace mypetpal.Controllers
             IEmailService emailService,
             IPasswordResetCodeStore passwordResetCodeStore,
             ILogger<AuthenticationController> logger,
-            IHttpClientFactory httpClientFactory)
+            IHttpClientFactory httpClientFactory,
+            TokenService tokenService,
+            HubConnections hubConnections)
         {
             _config = configuration;
             _userService = userService;
@@ -38,6 +41,8 @@ namespace mypetpal.Controllers
             _passwordResetCodeStore = passwordResetCodeStore;
             _logger = logger;
             _httpClientFactory = httpClientFactory;
+            _tokenService = tokenService;
+            _hubConnections = hubConnections;
         }
 
         [AllowAnonymous]
@@ -53,7 +58,7 @@ namespace mypetpal.Controllers
             {
                 try
                 {
-                    var token = GenerateToken();
+                    var token = _tokenService.CreateAccessToken(_user);
                     var refreshToken = GenerateRefreshToken();
                     await _userService.SaveRefreshToken(_user.UserId, refreshToken);
 
@@ -92,7 +97,7 @@ namespace mypetpal.Controllers
                 return Unauthorized("Invalid refresh token or user");
             }
 
-            var newToken = GenerateToken();
+            var newToken = _tokenService.CreateAccessToken(user);
             var newRefreshToken = GenerateRefreshToken();
 
             await _userService.SaveRefreshToken(user.UserId, newRefreshToken);
@@ -121,6 +126,13 @@ namespace mypetpal.Controllers
             }
 
             var email = supabaseUser.Email.Trim();
+
+            // The account email can be edited in Supabase. The one on the Google identity can't.
+            if (!HasGoogleIdentity(supabaseUser, email))
+            {
+                return Unauthorized("The Google account does not match this email.");
+            }
+
             var user = await _userService.GetUserByEmail(email);
             var isFirstLogin = user == null;
 
@@ -146,7 +158,7 @@ namespace mypetpal.Controllers
 
             await _userService.UpdateUserMetadata(user.UserId, metadata);
 
-            var token = GenerateToken();
+            var token = _tokenService.CreateAccessToken(user);
             var refreshToken = GenerateRefreshToken();
             await _userService.SaveRefreshToken(user.UserId, refreshToken);
 
@@ -168,6 +180,11 @@ namespace mypetpal.Controllers
         [HttpPost("change-password")]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
         {
+            if (!User.IsUser(request.UserId))
+            {
+                return Forbid();
+            }
+
             if (!IsPasswordValid(request.NewPassword))
             {
                 return BadRequest("Password must be at least 12 characters and include both letters and numbers.");
@@ -201,13 +218,20 @@ namespace mypetpal.Controllers
                 user.Username ?? string.Empty,
                 user.Email ?? string.Empty,
                 request.NewPassword);
-            return Ok(new { message = "Password updated successfully." });
+
+            var session = await ReplaceSessions(user);
+            return Ok(new { message = "Password updated successfully.", session.token, session.refreshToken });
         }
 
         [Authorize]
         [HttpPost("set-password")]
         public async Task<IActionResult> SetPassword([FromBody] SetPasswordRequest request)
         {
+            if (!User.IsUser(request.UserId))
+            {
+                return Forbid();
+            }
+
             if (!IsPasswordValid(request.NewPassword))
             {
                 return BadRequest("Password must be at least 12 characters and include both letters and numbers.");
@@ -227,6 +251,11 @@ namespace mypetpal.Controllers
                 return BadRequest("Set password is only for social login accounts.");
             }
 
+            if (user.HasLocalPassword)
+            {
+                return BadRequest("This account already has a password. Change it instead.");
+            }
+
             await _userService.UpdateUser(
                 request.UserId,
                 user.Username ?? string.Empty,
@@ -237,15 +266,19 @@ namespace mypetpal.Controllers
             metadata.Metadata_updatedUtc = DateTime.UtcNow;
             await _userService.UpdateUserMetadata(request.UserId, metadata);
 
-            return Ok(new { message = "Password set successfully." });
+            var session = await ReplaceSessions(user);
+            return Ok(new { message = "Password set successfully.", session.token, session.refreshToken });
         }
 
         [Authorize]
         [HttpDelete("delete-account/{userId}")]
         public async Task<IActionResult> DeleteAccount(long userId)
         {
+            if (!User.IsUser(userId)) return Forbid();
+
             var success = await _userService.DeleteUser(userId);
             if (!success) return NotFound("User not found.");
+            _hubConnections.DisconnectUser(userId);
 
             return Ok(new { message = "Account deleted successfully." });
         }
@@ -321,6 +354,7 @@ namespace mypetpal.Controllers
             await _userService.UpdateUserMetadata(user.UserId, metadata);
 
             _passwordResetCodeStore.RemoveCode(email);
+            await ReplaceSessions(user);
 
             return Ok(new { message = "Password reset successful." });
         }
@@ -366,17 +400,20 @@ namespace mypetpal.Controllers
             return hasLetter && hasDigit;
         }
 
-        private string GenerateToken()
+        private async Task<(string token, string refreshToken)> ReplaceSessions(User user)
         {
-            var secret = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
-            var credentials = new SigningCredentials(secret, SecurityAlgorithms.HmacSha256);
+            var refreshToken = GenerateRefreshToken();
+            await _userService.SaveRefreshToken(user.UserId, refreshToken);
+            _hubConnections.DisconnectUser(user.UserId);
 
-            var token = new JwtSecurityToken(_config["Jwt:Issuer"], _config["Jwt:Audience"], null,
-                expires: DateTime.Now.AddMinutes(60),
-                signingCredentials: credentials
-                );
+            return (_tokenService.CreateAccessToken(user), refreshToken);
+        }
 
-            return new JwtSecurityTokenHandler().WriteToken(token);
+        private static bool HasGoogleIdentity(SupabaseUserResponse supabaseUser, string email)
+        {
+            return supabaseUser.Identities?.Any(identity =>
+                string.Equals(identity.Provider, "google", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(GetMetadataValue(identity.IdentityData, "email"), email, StringComparison.OrdinalIgnoreCase)) == true;
         }
 
         private static string GenerateRefreshToken()
@@ -508,6 +545,18 @@ namespace mypetpal.Controllers
 
             [JsonPropertyName("user_metadata")]
             public Dictionary<string, JsonElement>? UserMetadata { get; set; }
+
+            [JsonPropertyName("identities")]
+            public List<SupabaseIdentity>? Identities { get; set; }
+        }
+
+        public class SupabaseIdentity
+        {
+            [JsonPropertyName("provider")]
+            public string? Provider { get; set; }
+
+            [JsonPropertyName("identity_data")]
+            public Dictionary<string, JsonElement>? IdentityData { get; set; }
         }
 
         public class SupabaseAppMetadata

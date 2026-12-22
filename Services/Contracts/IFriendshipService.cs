@@ -2,7 +2,7 @@ namespace mypetpal.Services.Contracts
 {
     public interface IFriendshipService
     {
-        Task<FriendshipRespondResult> RespondToRequestAsync(long requestId, bool accept, CancellationToken cancellationToken = default);
+        Task<FriendshipRespondResult> RespondToRequestAsync(long requestId, long responderId, bool accept, CancellationToken cancellationToken = default);
     }
 
     public sealed class FriendshipRespondResult

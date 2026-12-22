@@ -18,10 +18,10 @@ namespace mypetpal.Services
             _gameHubContext = gameHubContext;
         }
 
-        public async Task<FriendshipRespondResult> RespondToRequestAsync(long requestId, bool accept, CancellationToken cancellationToken = default)
+        public async Task<FriendshipRespondResult> RespondToRequestAsync(long requestId, long responderId, bool accept, CancellationToken cancellationToken = default)
         {
             var request = await _db.Friendships.FindAsync([requestId], cancellationToken);
-            if (request == null)
+            if (request == null || request.FriendId != responderId || request.Status != FriendshipStatus.Pending)
             {
                 return new FriendshipRespondResult { IsNotFound = true };
             }

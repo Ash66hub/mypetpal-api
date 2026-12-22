@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using mypetpal.Services.Contracts;
 using mypetpal.Models;
 using Microsoft.AspNetCore.Authorization;
-using System.Linq;
+using mypetpal.Auth;
 
 namespace mypetpal.Controllers
 {
@@ -70,15 +70,6 @@ namespace mypetpal.Controllers
             return hasLetter && hasDigit;
         }
 
-        // GET: User 
-        [HttpGet]
-        public async Task<IActionResult> GetAllUsers()
-        {
-            var users = await _userService.GetAllUsers();
-            var dtos = users.Select(u => MapToDto(u, false));
-            return Ok(dtos);
-        }
-
         [HttpGet("leaderboard")]
         public async Task<IActionResult> GetLeaderboard([FromQuery] int top = 10)
         {
@@ -90,6 +81,8 @@ namespace mypetpal.Controllers
         [HttpGet("{userId}")]
         public async Task<IActionResult> GetUserById(long userId)
         {
+            if (!User.IsUser(userId)) return Forbid();
+
             var user = await _userService.GetUserById(userId);
 
             if (user == null)
@@ -110,35 +103,16 @@ namespace mypetpal.Controllers
                 return NotFound();
             }
 
-            return Ok(MapToDto(user, false));
-        }
+            if (!User.IsUser(user.UserId)) return Forbid();
 
-        // PATCH: User/{userId} (Edit username, email or password)
-        [HttpPatch("{userId}")]
-        public async Task<IActionResult> UpdateUser(long userId, [FromBody] User updatedUser)
-        {
-            try
-            {
-                if(updatedUser.Username != null && updatedUser.Email != null)
-                {
-                    var updated = await _userService.UpdateUser(userId, updatedUser.Username, updatedUser.Email, updatedUser.Password);
-                    return Ok(MapToDto(updated, true));
-                }
-                else
-                {
-                    return NotFound();
-                }
-                
-            }
-            catch (KeyNotFoundException)
-            {
-                return NotFound();
-            }
+            return Ok(MapToDto(user, false));
         }
 
         [HttpPost("{userId}/profile-picture")]
         public async Task<IActionResult> UpdateProfilePicture(long userId, IFormFile? file)
         {
+            if (!User.IsUser(userId)) return Forbid();
+
             if (file == null || file.Length == 0)
             {
                 return BadRequest("Profile image file is required.");
@@ -157,20 +131,6 @@ namespace mypetpal.Controllers
             {
                 return BadRequest(ex.Message);
             }
-        }
-
-        // DELETE: User/{userId}
-        [HttpDelete("{userId}")]
-        public async Task<IActionResult> DeleteUser(long userId)
-        {
-            var success = await _userService.DeleteUser(userId);
-
-            if (!success)
-            {
-                return NotFound();
-            }
-
-            return NoContent();
         }
 
         [HttpPost("activity")]
@@ -196,6 +156,8 @@ namespace mypetpal.Controllers
             {
                 return BadRequest("Provide either userId or id.");
             }
+
+            if (!User.IsUser(resolvedUserId)) return Forbid();
 
             var updated = await _experienceService.TouchLastActiveAsync(resolvedUserId);
             if (!updated)

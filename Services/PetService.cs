@@ -157,6 +157,11 @@ namespace mypetpal.Services
             return pet;
         }
 
+        public Task<bool> IsOwnerAsync(long petId, long userId)
+        {
+            return _context.UserPets.AnyAsync(up => up.PetId == petId && up.UserId == userId);
+        }
+
         public async Task<bool> DeletePetAsync(long petId)
         {
             var pet = await _context.PetAttributes.FindAsync(petId);
