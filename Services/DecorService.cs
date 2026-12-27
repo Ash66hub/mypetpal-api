@@ -35,6 +35,7 @@ namespace mypetpal.Services
             {
                 instance.UserId = userId;
                 instance.Id = 0; // Ensure new ID is generated
+                instance.Floor = Math.Clamp(instance.Floor, 1, 2);
                 _context.DecorInstances.Add(instance);
             }
 

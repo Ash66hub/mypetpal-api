@@ -11,5 +11,6 @@ namespace mypetpal.Models
         public float X { get; set; }
         public float Y { get; set; }
         public string Rotation { get; set; } = "SE"; // 'SE' or 'SW'
+        public int Floor { get; set; } = 1; // 1 = ground floor, 2 = second floor
     }
 }

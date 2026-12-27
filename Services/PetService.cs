@@ -10,6 +10,7 @@ namespace mypetpal.Services
     public class PetService : IPetService
     {
         private readonly ApplicationDbContext _context;
+        private const int Floor2RoomMaxAttempts = 3;
 
         public PetService(ApplicationDbContext context)
         {
@@ -128,7 +129,8 @@ namespace mypetpal.Services
             pet.Selection = new PetSelection
             {
                 PetAssetKey = selectedPetAssetKey,
-                RoomKey = selectedRoomKey
+                RoomKey = selectedRoomKey,
+                Floor2RoomKey = GetPetMetadata(pet)?.Floor2RoomKey
             };
 
             if (updatedPet.Age > 0)
@@ -155,6 +157,46 @@ namespace mypetpal.Services
             await _context.SaveChangesAsync();
             HydrateSelection(pet);
             return pet;
+        }
+
+        public async Task<PetAttributes?> SetFloor2RoomAsync(long petId, string roomKey)
+        {
+            if (roomKey != "room1" && roomKey != "room2" && roomKey != "room3")
+            {
+                throw new ArgumentException("Invalid room key.");
+            }
+
+            // Compare-and-swap on the metadata JSON so concurrent requests never
+            // clobber unrelated metadata edits. Lost races re-read and retry.
+            for (var attempt = 0; attempt < Floor2RoomMaxAttempts; attempt++)
+            {
+                var pet = await _context.PetAttributes
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.PetId == petId);
+                if (pet == null)
+                {
+                    return null;
+                }
+
+                var originalJson = pet.Metadata;
+                var metadata = pet.GetPetMetadata() ?? new PetMetadata();
+                metadata.Floor2RoomKey = roomKey;
+                metadata.Metadata_updatedUtc = DateTime.UtcNow;
+                pet.SetPetMetadata(metadata);
+                var updatedJson = pet.Metadata;
+
+                var updated = await _context.PetAttributes
+                    .Where(p => p.PetId == petId && p.Metadata == originalJson)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.Metadata, updatedJson));
+
+                if (updated == 1)
+                {
+                    HydrateSelection(pet);
+                    return pet;
+                }
+            }
+
+            throw new InvalidOperationException("Floor 2 room could not be saved. Please try again.");
         }
 
         public Task<bool> IsOwnerAsync(long petId, long userId)
@@ -205,7 +247,10 @@ namespace mypetpal.Services
             pet.Selection = new PetSelection
             {
                 PetAssetKey = selectedPetAssetKey,
-                RoomKey = selectedRoomKey
+                RoomKey = selectedRoomKey,
+                Floor2RoomKey = string.IsNullOrEmpty(metadata?.Floor2RoomKey)
+                    ? null
+                    : NormalizeRoomKey(metadata.Floor2RoomKey)
             };
         }
 

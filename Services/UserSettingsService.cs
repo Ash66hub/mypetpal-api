@@ -34,12 +34,14 @@ namespace mypetpal.Services
             
             if (existing == null)
             {
+                settings.LastFloor = Math.Clamp(settings.LastFloor, 1, 2);
                 _context.UserSettings.Add(settings);
             }
             else
             {
                 existing.LastPetX = settings.LastPetX;
                 existing.LastPetY = settings.LastPetY;
+                existing.LastFloor = Math.Clamp(settings.LastFloor, 1, 2);
                 existing.LastCameraX = settings.LastCameraX;
                 existing.LastCameraY = settings.LastCameraY;
                 existing.ZoomLevel = settings.ZoomLevel;

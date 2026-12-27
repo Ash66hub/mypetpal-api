@@ -14,6 +14,8 @@ namespace mypetpal.Services.Contracts
 
         Task<PetAttributes?> UpdatePetAsync(long petId, PetAttributes updatedPet);
 
+        Task<PetAttributes?> SetFloor2RoomAsync(long petId, string roomKey);
+
         Task<bool> IsOwnerAsync(long petId, long userId);
         Task<bool> DeletePetAsync(long petId);
     }
