@@ -25,6 +25,19 @@ namespace mypetpal.Services
                 throw new Exception("User not found.");
             }
 
+            // Keep pet creation idempotent so double-submits never create duplicate rows.
+            var existingPet = await _context.UserPets
+                .Where(up => up.UserId == userId)
+                .OrderBy(up => up.PetId)
+                .Include(up => up.PetAttributes)
+                .Select(up => up.PetAttributes)
+                .FirstOrDefaultAsync();
+            if (existingPet != null)
+            {
+                HydrateSelection(existingPet);
+                return existingPet;
+            }
+
             var selectedPetAssetKey = NormalizePetAssetKey(
                 petAttributes.Selection?.PetAssetKey ?? petAttributes.PetAvatar ?? petAttributes.PetType.ToString()
             );
