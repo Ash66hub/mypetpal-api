@@ -17,6 +17,7 @@ namespace mypetpal.Hubs
             public float X { get; set; }
             public float Y { get; set; }
             public string Rotation { get; set; } = "SE";
+            public int Floor { get; set; } = 1;
         }
 
         private const string UsernameItem = "username";
@@ -144,11 +145,11 @@ namespace mypetpal.Hubs
             await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("UserLeftRoom", Context.GetCallerId());
         }
 
-        public async Task SyncPetPosition(string roomOwnerId, double x, double y, string userId)
+        public async Task SyncPetPosition(string roomOwnerId, double x, double y, string userId, int floor)
         {
             userId = Context.RequireSelf(userId);
             RequireInRoom(roomOwnerId);
-            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("PetPositionSynced", userId, x, y);
+            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("PetPositionSynced", userId, x, y, Math.Clamp(floor, 1, 2));
         }
 
         // The username argument is ignored, as the client could claim any name

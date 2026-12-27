@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using mypetpal.Auth;
+using mypetpal.Hubs;
 using mypetpal.Models;
 using mypetpal.Services.Contracts;
 
@@ -13,11 +15,13 @@ namespace mypetpal.Controllers
     {
         private readonly IPetService _petService;
         private readonly IUserService _userService;
+        private readonly IHubContext<SocialHub> _hubContext;
 
-        public PetsController(IPetService petService, IUserService userService)
+        public PetsController(IPetService petService, IUserService userService, IHubContext<SocialHub> hubContext)
         {
             _petService = petService;
             _userService = userService;
+            _hubContext = hubContext;
         }
 
         // POST: /Pets 
@@ -97,6 +101,38 @@ namespace mypetpal.Controllers
             }
 
             return Ok(pet);
+        }
+
+        // PUT: /Pets/{petId}/floor2-room
+        // PATCH would also overwrite the pet's stats from the request body.
+        [HttpPut("{petId}/floor2-room")]
+        public async Task<IActionResult> SetFloor2Room(long petId, [FromBody] SetFloor2RoomRequest request)
+        {
+            if (!await CallerOwnsPet(petId)) return Forbid();
+
+            try
+            {
+                var pet = await _petService.SetFloor2RoomAsync(petId, request.RoomKey ?? string.Empty);
+                if (pet == null)
+                {
+                    return NotFound();
+                }
+
+                var ownerId = User.GetUserId()!.Value.ToString();
+                await _hubContext.Clients
+                    .Group(SocialHub.RoomGroup(ownerId))
+                    .SendAsync("Floor2RoomUpdated", ownerId, pet.Selection?.Floor2RoomKey);
+
+                return Ok(pet);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(ex.Message);
+            }
         }
 
         // DELETE: /Pets/{petId}

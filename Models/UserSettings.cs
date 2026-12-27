@@ -14,6 +14,8 @@ namespace mypetpal.Models
         public float LastPetX { get; set; } = 1000f; // Default to room center
         public float LastPetY { get; set; } = 1027f; // Default to room center + offset
 
+        public int LastFloor { get; set; } = 1; // 1 = ground floor, 2 = second floor
+
         public float LastCameraX { get; set; } = 1000f; // Default to room center
         public float LastCameraY { get; set; } = 1000f; // Default to room center
 

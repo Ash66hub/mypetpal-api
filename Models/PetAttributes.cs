@@ -71,6 +71,8 @@ namespace mypetpal.Models
 
         public string? SelectedRoomKey { get; set; }
 
+        public string? Floor2RoomKey { get; set; }
+
         public DateTime? Metadata_createdUtc { get; set; }
 
         public DateTime? Metadata_deletedUtc { get; set; }
@@ -82,6 +84,13 @@ namespace mypetpal.Models
     {
         public string? PetAssetKey { get; set; }
 
+        public string? RoomKey { get; set; }
+
+        public string? Floor2RoomKey { get; set; }
+    }
+
+    public class SetFloor2RoomRequest
+    {
         public string? RoomKey { get; set; }
     }
 }

@@ -61,10 +61,18 @@ namespace mypetpal.dbContext
                 .HasKey(d => d.Id);
 
             modelBuilder.Entity<DecorInstance>()
-                .HasIndex(d => d.UserId);
+                .Property(d => d.Floor)
+                .HasDefaultValue(1);
+
+            modelBuilder.Entity<DecorInstance>()
+                .HasIndex(d => new { d.UserId, d.Floor });
 
             modelBuilder.Entity<UserSettings>()
                 .HasKey(u => u.UserId);
+
+            modelBuilder.Entity<UserSettings>()
+                .Property(u => u.LastFloor)
+                .HasDefaultValue(1);
 
             modelBuilder.Entity<VisitInvitation>()
                 .HasKey(v => v.Id);
