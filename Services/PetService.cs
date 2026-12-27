@@ -81,6 +81,7 @@ namespace mypetpal.Services
         {
             var pets = await _context.UserPets
                 .Where(up => up.UserId == userId)
+                .OrderBy(up => up.PetId)
                 .Include(up => up.PetAttributes)
                 .Select(up => up.PetAttributes)
                 .ToListAsync();
