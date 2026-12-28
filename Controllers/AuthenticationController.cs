@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using mypetpal.Auth;
 using mypetpal.Hubs;
 using mypetpal.Models;
@@ -46,6 +47,7 @@ namespace mypetpal.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [HttpPost]
         public async Task<IActionResult> Login(User user)
         {
@@ -80,6 +82,7 @@ namespace mypetpal.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [HttpPost("refreshToken")]
         public async Task<IActionResult> Refresh([FromBody] RefreshRequest request)
         {
@@ -89,10 +92,13 @@ namespace mypetpal.Controllers
             if (!long.TryParse(request.UserId, out var userId))
                 return BadRequest("Invalid userId.");
 
-            // Validate refresh token and return new token pair
+            // Validate refresh token hash and expiry, then rotate
             var user = await _userService.GetUserById(userId);
 
-            if (user == null || user.RefreshToken != request.RefreshToken)
+            if (user == null
+                || user.RefreshTokenExpiresAtUtc == null
+                || user.RefreshTokenExpiresAtUtc <= DateTime.UtcNow
+                || !TokenService.IsRefreshTokenValid(user.RefreshToken, request.RefreshToken))
             {
                 return Unauthorized("Invalid refresh token or user");
             }
@@ -106,6 +112,7 @@ namespace mypetpal.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [HttpPost("google-signin")]
         public async Task<IActionResult> GoogleSignIn([FromBody] SocialSignInRequest request)
         {
@@ -284,6 +291,7 @@ namespace mypetpal.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("password-reset")]
         [HttpPost("forgot-password/request")]
         public async Task<IActionResult> RequestPasswordResetCode([FromBody] ForgotPasswordRequest request)
         {
@@ -320,6 +328,7 @@ namespace mypetpal.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("password-reset")]
         [HttpPost("forgot-password/reset")]
         public async Task<IActionResult> ResetPasswordWithCode([FromBody] ResetPasswordWithCodeRequest request)
         {

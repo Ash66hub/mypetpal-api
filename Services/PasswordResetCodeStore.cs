@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Caching.Memory;
 using mypetpal.Services.Contracts;
 
@@ -51,7 +53,10 @@ namespace mypetpal.Services
                 return false;
             }
 
-            return string.Equals(entry.Code, code, StringComparison.Ordinal);
+            var expected = Encoding.UTF8.GetBytes(entry.Code);
+            var actual = Encoding.UTF8.GetBytes(code);
+            return expected.Length == actual.Length &&
+                   CryptographicOperations.FixedTimeEquals(expected, actual);
         }
 
         public void RemoveCode(string email)

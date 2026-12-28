@@ -44,9 +44,13 @@ namespace mypetpal.Controllers
                 var newPet = await _petService.CreatePetAsync(petAttributes, resolvedUserId.Value);
                 return CreatedAtAction(nameof(GetPetById), new { petId = newPet.PetId }, newPet);
             }
-            catch (Exception ex)
+            catch (ArgumentException ex)
             {
                 return BadRequest(ex.Message);
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "Unable to create pet right now.");
             }
         }
 

@@ -74,7 +74,17 @@ namespace mypetpal.Services
                 throw new InvalidOperationException("Unsupported image type. Allowed types: JPG, PNG, WEBP.");
             }
 
-            var extension = ResolveExtension(contentType, originalFileName);
+            // Buffer and inspect magic bytes so spoofed Content-Type headers cannot upload non-images.
+            using var buffered = new MemoryStream();
+            await fileStream.CopyToAsync(buffered, cancellationToken);
+            var detectedContentType = DetectImageContentType(buffered.ToArray());
+            if (detectedContentType == null)
+            {
+                throw new InvalidOperationException("Invalid image file. Allowed types: JPG, PNG, WEBP.");
+            }
+
+            buffered.Position = 0;
+            var extension = ResolveExtension(detectedContentType, originalFileName);
             var objectPath = $"avatars/{userId}/{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}{extension}";
             var uploadUrl = BuildObjectEndpoint(objectPath);
 
@@ -82,8 +92,8 @@ namespace mypetpal.Services
             AddSupabaseHeaders(request.Headers);
             request.Headers.Add("x-upsert", "true");
 
-            var content = new StreamContent(fileStream);
-            content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+            var content = new StreamContent(buffered);
+            content.Headers.ContentType = new MediaTypeHeaderValue(detectedContentType);
             request.Content = content;
 
             var client = _httpClientFactory.CreateClient();
@@ -216,6 +226,33 @@ namespace mypetpal.Services
         {
             return _configuration["Supabase:AvatarBucket"]
                 ?? throw new InvalidOperationException("Supabase:AvatarBucket is not configured.");
+        }
+
+        public static string? DetectImageContentType(ReadOnlySpan<byte> bytes)
+        {
+            // JPEG: FF D8 FF
+            if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            {
+                return "image/jpeg";
+            }
+
+            // PNG: 89 50 4E 47 0D 0A 1A 0A
+            if (bytes.Length >= 8
+                && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+            {
+                return "image/png";
+            }
+
+            // WEBP: "RIFF" + 4 bytes + "WEBP"
+            if (bytes.Length >= 12
+                && bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F'
+                && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P')
+            {
+                return "image/webp";
+            }
+
+            return null;
         }
 
         private static string ResolveExtension(string contentType, string originalFileName)

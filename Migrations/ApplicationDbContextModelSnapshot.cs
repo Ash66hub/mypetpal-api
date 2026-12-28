@@ -191,6 +191,9 @@ namespace mypetpal.Migrations
                     b.Property<string>("RefreshToken")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("RefreshTokenExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long>("TotalExperience")
                         .HasColumnType("bigint");
 

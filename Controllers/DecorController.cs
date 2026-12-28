@@ -37,9 +37,13 @@ namespace mypetpal.Controllers
                 await _decorService.SaveDecorForUserAsync(userId, instances);
                 return Ok();
             }
-            catch (Exception ex)
+            catch (ArgumentException ex)
             {
                 return BadRequest(ex.Message);
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, "Unable to save decor right now.");
             }
         }
     }

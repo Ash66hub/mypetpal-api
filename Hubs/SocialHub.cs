@@ -21,6 +21,9 @@ namespace mypetpal.Hubs
         }
 
         private const string UsernameItem = "username";
+        private const string LastChatAtItem = "lastChatAtUtc";
+        private const int MaxChatMessageLength = 200;
+        private static readonly TimeSpan MinChatInterval = TimeSpan.FromMilliseconds(250);
 
         private readonly mypetpal.dbContext.ApplicationDbContext _db;
         private readonly HubConnections _connections;
@@ -157,14 +160,35 @@ namespace mypetpal.Hubs
         {
             userId = Context.RequireSelf(userId);
             RequireInRoom(roomOwnerId);
+
+            var trimmed = message?.Trim();
+            if (string.IsNullOrEmpty(trimmed)) return;
+            if (trimmed.Length > MaxChatMessageLength)
+            {
+                trimmed = trimmed[..MaxChatMessageLength];
+            }
+
+            var now = DateTime.UtcNow;
+            if (Context.Items.TryGetValue(LastChatAtItem, out var lastObj)
+                && lastObj is DateTime lastAt
+                && now - lastAt < MinChatInterval)
+            {
+                return;
+            }
+            Context.Items[LastChatAtItem] = now;
+
             await Clients.Group(RoomGroup(roomOwnerId))
-                .SendAsync("RoomMessageReceived", userId, Context.Items[UsernameItem], message);
+                .SendAsync("RoomMessageReceived", userId, Context.Items[UsernameItem], trimmed);
         }
 
         public async Task SyncRoomDecor(string roomOwnerId, string userId, List<RoomDecorSyncItem> instances)
         {
             userId = Context.RequireSelf(userId);
             RequireOwner(roomOwnerId);
+            if (instances == null || instances.Count > Services.DecorService.MaxDecorInstances)
+            {
+                throw new HubException("Too many decor items.");
+            }
             await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("RoomDecorSynced", userId, instances);
         }
 
