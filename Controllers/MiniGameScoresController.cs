@@ -35,10 +35,16 @@ namespace mypetpal.Controllers
             return Ok(score);
         }
 
+        public const long MaxSaveTheJunkScore = 1_000_000;
+
         [HttpPost("{userId}/save-the-junk")]
         public async Task<IActionResult> UpdateSaveTheJunk(long userId, [FromBody] HighScoreRequest request)
         {
             if (!User.IsUser(userId)) return Forbid();
+            if (request == null || request.Score < 0 || request.Score > MaxSaveTheJunkScore)
+            {
+                return BadRequest("Invalid score.");
+            }
 
             var score = await _context.MiniGameScores
                 .FirstOrDefaultAsync(s => s.UserId == userId);

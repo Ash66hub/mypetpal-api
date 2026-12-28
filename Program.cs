@@ -13,23 +13,13 @@ using mypetpal.Models;
 using mypetpal.MinimalApiEndpoints;
 using mypetpal.Auth;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 
 
 var builder = WebApplication.CreateBuilder(args);
 
-
-// Allow CORS for now. Later limit by appUrl
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("AllowAll",
-        policy =>
-        {
-            policy.AllowAnyHeader() 
-                  .AllowAnyMethod()
-                  .SetIsOriginAllowed(_ => true) // Required for SignalR with allow credentials
-                  .AllowCredentials(); 
-        });
-});
 
 // Load configuration based on the environment before building the app.
 builder.Configuration
@@ -39,6 +29,64 @@ builder.Configuration
         optional: true,
         reloadOnChange: true)
     .AddEnvironmentVariables();
+
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()?
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .ToList() ?? new List<string> { "https://mypetpal.aswanth.net" };
+
+if (builder.Environment.IsDevelopment() && !allowedOrigins.Contains("http://localhost:4200", StringComparer.OrdinalIgnoreCase))
+{
+    allowedOrigins.Add("http://localhost:4200");
+}
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AppCors",
+        policy =>
+        {
+            policy.WithOrigins(allowedOrigins.ToArray())
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        });
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    static string GetClientIp(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    options.AddPolicy("auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: GetClientIp(context),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    options.AddPolicy("password-reset", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: GetClientIp(context),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 3,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0
+            }));
+});
 
 // Add services to the container.
 var connection = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -185,11 +233,25 @@ var app = builder.Build();
 // Fail the deploy, rather than the first request, if the signing key is unusable
 JwtKey.Read(app.Configuration);
 
-app.UseSwagger();
-app.UseSwaggerUI();
+app.UseForwardedHeaders();
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseRouting();
-app.UseCors("AllowAll");
+app.UseCors("AppCors");
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

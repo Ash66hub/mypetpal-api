@@ -43,6 +43,22 @@ namespace mypetpal.Auth
                 Encoding.UTF8.GetBytes(stamp),
                 Encoding.UTF8.GetBytes(CreateStamp(userId, passwordHash)));
 
+        public static string HashRefreshToken(string rawToken) =>
+            Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+
+        public static bool IsRefreshTokenValid(string? storedHash, string rawToken)
+        {
+            if (string.IsNullOrEmpty(storedHash) || string.IsNullOrEmpty(rawToken))
+            {
+                return false;
+            }
+
+            var expected = Encoding.UTF8.GetBytes(storedHash);
+            var actual = Encoding.UTF8.GetBytes(HashRefreshToken(rawToken));
+            return expected.Length == actual.Length &&
+                   CryptographicOperations.FixedTimeEquals(expected, actual);
+        }
+
         // Changes with the password, so a new password revokes every older access token
         private string CreateStamp(long userId, string passwordHash) =>
             Base64UrlEncoder.Encode(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes($"{userId}:{passwordHash}")));

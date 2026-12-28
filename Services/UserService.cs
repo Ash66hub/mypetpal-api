@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
+using mypetpal.Auth;
 using mypetpal.Data.Common;
 using mypetpal.Services.Contracts;
 using mypetpal.Models;
@@ -216,7 +217,8 @@ namespace mypetpal.Services
             var user = await _context.Users.SingleOrDefaultAsync(u => u.UserId == userId);
             if (user != null)
             {
-                user.RefreshToken = refreshToken;
+                user.RefreshToken = TokenService.HashRefreshToken(refreshToken);
+                user.RefreshTokenExpiresAtUtc = DateTime.UtcNow.AddDays(30);
 
                 _logger.LogInformation("Saving refresh token");
 

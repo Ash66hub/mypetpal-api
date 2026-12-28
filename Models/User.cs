@@ -40,6 +40,9 @@ namespace mypetpal.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public string? RefreshToken { get; set; }
 
+        [JsonIgnore]
+        public DateTime? RefreshTokenExpiresAtUtc { get; set; }
+
         public long TotalExperience { get; set; } = 0;
 
         public DateTime LastActive { get; set; } = DateTime.UtcNow;

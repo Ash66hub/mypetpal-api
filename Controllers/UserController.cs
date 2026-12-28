@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using mypetpal.Services.Contracts;
 using mypetpal.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using mypetpal.Auth;
 
 namespace mypetpal.Controllers
@@ -39,6 +40,7 @@ namespace mypetpal.Controllers
 
         // POST: User (Create new user)
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [HttpPost("signup")]
         public async Task<IActionResult> CreateUser([FromBody] User user)
         {
