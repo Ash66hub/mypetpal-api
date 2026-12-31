@@ -34,8 +34,11 @@ namespace mypetpal.Controllers
 
             try
             {
-                await _decorService.SaveDecorForUserAsync(userId, instances);
-                return Ok();
+                long? revision = long.TryParse(Request.Headers["X-Layout-Revision"].FirstOrDefault(), out var parsed)
+                    ? parsed
+                    : null;
+                var applied = await _decorService.SaveDecorForUserAsync(userId, instances, revision);
+                return applied ? Ok() : Conflict("A newer layout has already been saved.");
             }
             catch (ArgumentException ex)
             {

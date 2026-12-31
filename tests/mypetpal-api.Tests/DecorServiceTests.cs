@@ -95,4 +95,60 @@ public class DecorServiceTests : IDisposable
         Assert.Equal("SW", saved["f9"]);
         Assert.Equal("SE", saved["f11"]);
     }
+
+    [Fact]
+    public async Task Save_QueuesConcurrentSavesForOneUserWithoutDuplicatingRows()
+    {
+        // Each save gets its own context on one shared connection, as requests do. SQLite refuses a
+        // second transaction on that connection, so without the per-user queue this would throw.
+        var saves = Enumerable.Range(1, 8).Select(async n =>
+        {
+            await using var ctx = _db.NewContext();
+            await new DecorService(ctx).SaveDecorForUserAsync(31, [Item("f5", x: n), Item("p1", x: n)]);
+        });
+        await Task.WhenAll(saves);
+
+        await using var check = _db.NewContext();
+        var saved = await new DecorService(check).GetDecorByUserIdAsync(31);
+        Assert.Equal(2, saved.Count);
+        Assert.Single(saved.Select(d => d.X).Distinct());
+    }
+
+    [Fact]
+    public async Task Save_IgnoresASlowOlderRevisionThatLandsAfterANewerOne()
+    {
+        await using var ctx = _db.NewContext();
+        var service = new DecorService(ctx);
+
+        Assert.True(await service.SaveDecorForUserAsync(32, [Item("f5", x: 10)], revision: 200));
+        Assert.False(await service.SaveDecorForUserAsync(32, [Item("f5", x: 5), Item("p1")], revision: 100));
+        Assert.Equal(10, Assert.Single(await service.GetDecorByUserIdAsync(32)).X);
+
+        Assert.True(await service.SaveDecorForUserAsync(32, [Item("f5", x: 20)], revision: 300));
+        Assert.Equal(20, Assert.Single(await service.GetDecorByUserIdAsync(32)).X);
+    }
+
+    [Fact]
+    public async Task Save_WithoutARevisionAlwaysApplies()
+    {
+        await using var ctx = _db.NewContext();
+        var service = new DecorService(ctx);
+
+        Assert.True(await service.SaveDecorForUserAsync(33, [Item("f5", x: 1)], revision: 500));
+        Assert.True(await service.SaveDecorForUserAsync(33, [Item("f5", x: 2)]));
+        Assert.Equal(2, Assert.Single(await service.GetDecorByUserIdAsync(33)).X);
+    }
+
+    [Fact]
+    public async Task Save_KeepsTheOldRoomIfAnItemIsInvalid()
+    {
+        await using var ctx = _db.NewContext();
+        var service = new DecorService(ctx);
+        await service.SaveDecorForUserAsync(34, [Item("f5")]);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.SaveDecorForUserAsync(34, [Item("p1"), Item("  ")]));
+
+        Assert.Equal("f5", Assert.Single(await service.GetDecorByUserIdAsync(34)).DecorId);
+    }
 }
