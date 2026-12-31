@@ -7,7 +7,30 @@ namespace mypetpal.Services
 {
     public class DecorService : IDecorService
     {
-        public const int MaxDecorInstances = 250;
+        public const int MaxDecorInstances = 500;
+
+        private static readonly HashSet<string> AllowedRotations = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "SE",
+            "SW",
+            "v2:SE",
+            "v2:SW",
+            "v2:NW",
+            "v2:NE"
+        };
+
+        private static string NormalizeRotation(string? rotation)
+        {
+            var trimmed = rotation?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || !AllowedRotations.Contains(trimmed))
+            {
+                return "SE";
+            }
+
+            return trimmed.StartsWith("v2:", StringComparison.OrdinalIgnoreCase)
+                ? "v2:" + trimmed[3..].ToUpperInvariant()
+                : trimmed.ToUpperInvariant();
+        }
         private readonly ApplicationDbContext _context;
 
         public DecorService(ApplicationDbContext context)
@@ -52,9 +75,7 @@ namespace mypetpal.Services
                 instance.UserId = userId;
                 instance.Id = 0; // Ensure new ID is generated
                 instance.DecorId = instance.DecorId.Trim();
-                instance.Rotation = string.Equals(instance.Rotation, "SW", StringComparison.OrdinalIgnoreCase)
-                    ? "SW"
-                    : "SE";
+                instance.Rotation = NormalizeRotation(instance.Rotation);
                 instance.Floor = Math.Clamp(instance.Floor, 1, 2);
                 _context.DecorInstances.Add(instance);
             }

@@ -71,4 +71,28 @@ public class DecorServiceTests : IDisposable
         var saved = Assert.Single(await new DecorService(ctx).GetDecorByUserIdAsync(1));
         Assert.Equal(1, saved.Floor);
     }
+
+    [Fact]
+    public async Task Save_PreservesV2AndLegacyRotations_AndDefaultsInvalidOnesToSE()
+    {
+        await using var ctx = _db.NewContext();
+        var service = new DecorService(ctx);
+
+        await service.SaveDecorForUserAsync(1, [
+            new DecorInstance { DecorId = "f1", Rotation = "v2:SE" },
+            new DecorInstance { DecorId = "f3", Rotation = "v2:SW" },
+            new DecorInstance { DecorId = "f5", Rotation = "v2:NW" },
+            new DecorInstance { DecorId = "f7", Rotation = "v2:ne" },
+            new DecorInstance { DecorId = "f9", Rotation = "SW" },
+            new DecorInstance { DecorId = "f11", Rotation = "garbage" }
+        ]);
+
+        var saved = (await service.GetDecorByUserIdAsync(1)).ToDictionary(d => d.DecorId, d => d.Rotation);
+        Assert.Equal("v2:SE", saved["f1"]);
+        Assert.Equal("v2:SW", saved["f3"]);
+        Assert.Equal("v2:NW", saved["f5"]);
+        Assert.Equal("v2:NE", saved["f7"]);
+        Assert.Equal("SW", saved["f9"]);
+        Assert.Equal("SE", saved["f11"]);
+    }
 }
