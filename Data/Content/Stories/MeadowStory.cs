@@ -14,7 +14,7 @@ namespace mypetpal.Data.Content.Stories
             new("NeedsTreat"),
             new("HasTreat") { Gives = [new("special-treat")] },
             new("HasManual") { Takes = [new("special-treat")], Gives = [new("boat-manual")] },
-            new("BoatBuilt") { Takes = [new("wood", 10)], Gives = [new("boat")], MinLevel = 5 },
+            new("BoatBuilt") { Takes = [new("wood", 25)], Gives = [new("boat")], MinLevel = 5 },
             new("Crossed")
         ]);
     }

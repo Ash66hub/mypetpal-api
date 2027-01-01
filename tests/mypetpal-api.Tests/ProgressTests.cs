@@ -302,7 +302,7 @@ public class GameCatalogTests : IDisposable
         ctx.Users.Add(new User { UserId = 1, Id = "u", Username = "u", Email = "u@example.com", TotalExperience = 100 });
         await ctx.SaveChangesAsync();
         var service = new ProgressService(ctx, content);
-        for (var i = 0; i < 10; i++) await service.CollectItemAsync(1, "wood");
+        for (var i = 0; i < 25; i++) await service.CollectItemAsync(1, "wood");
 
         foreach (var step in story.Steps.Skip(1))
         {
