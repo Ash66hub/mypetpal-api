@@ -35,6 +35,7 @@ namespace mypetpal.Services
             if (existing == null)
             {
                 settings.LastFloor = Math.Clamp(settings.LastFloor, 1, 2);
+                settings.LastLocation = NormalizeLocation(settings.LastLocation);
                 _context.UserSettings.Add(settings);
             }
             else
@@ -42,6 +43,9 @@ namespace mypetpal.Services
                 existing.LastPetX = settings.LastPetX;
                 existing.LastPetY = settings.LastPetY;
                 existing.LastFloor = Math.Clamp(settings.LastFloor, 1, 2);
+                existing.LastLocation = NormalizeLocation(settings.LastLocation);
+                existing.LastWorldX = settings.LastWorldX;
+                existing.LastWorldY = settings.LastWorldY;
                 existing.LastCameraX = settings.LastCameraX;
                 existing.LastCameraY = settings.LastCameraY;
                 existing.ZoomLevel = settings.ZoomLevel;
@@ -54,5 +58,8 @@ namespace mypetpal.Services
             
             await _context.SaveChangesAsync();
         }
+
+        private static string NormalizeLocation(string? location) =>
+            location == UserSettings.LocationWorld ? UserSettings.LocationWorld : UserSettings.LocationHouse;
     }
 }

@@ -243,10 +243,23 @@ namespace mypetpal.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
 
+                    b.Property<string>("LastLocation")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("house");
+
                     b.Property<float>("LastPetX")
                         .HasColumnType("real");
 
                     b.Property<float>("LastPetY")
+                        .HasColumnType("real");
+
+                    b.Property<float>("LastWorldX")
+                        .HasColumnType("real");
+
+                    b.Property<float>("LastWorldY")
                         .HasColumnType("real");
 
                     b.Property<bool>("MusicEnabled")

@@ -16,6 +16,14 @@ namespace mypetpal.Models
 
         public int LastFloor { get; set; } = 1; // 1 = ground floor, 2 = second floor
 
+        public const string LocationHouse = "house";
+        public const string LocationWorld = "world";
+
+        [MaxLength(16)]
+        public string LastLocation { get; set; } = LocationHouse; // "house" or "world" (the overworld)
+        public float LastWorldX { get; set; } = 0f; // Pet position in the overworld, in world-scene px
+        public float LastWorldY { get; set; } = 0f;
+
         public float LastCameraX { get; set; } = 1000f; // Default to room center
         public float LastCameraY { get; set; } = 1000f; // Default to room center
 

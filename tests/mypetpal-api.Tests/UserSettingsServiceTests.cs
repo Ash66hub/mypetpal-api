@@ -47,4 +47,29 @@ public class UserSettingsServiceTests : IDisposable
         await service.UpdateSettingsAsync(new UserSettings { UserId = 1, LastFloor = 0 });
         Assert.Equal(1, (await service.GetSettingsAsync(1)).LastFloor);
     }
+
+    [Fact]
+    public async Task GetSettings_DefaultsLastLocationToHouse()
+    {
+        await using var ctx = _db.NewContext();
+        var settings = await new UserSettingsService(ctx).GetSettingsAsync(42);
+        Assert.Equal("house", settings.LastLocation);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_PersistsWorldLocationAndRejectsUnknownLocations()
+    {
+        await SeedUser(1);
+        await using var ctx = _db.NewContext();
+        var service = new UserSettingsService(ctx);
+
+        await service.UpdateSettingsAsync(new UserSettings { UserId = 1, LastLocation = "world", LastWorldX = 320, LastWorldY = 480 });
+        var saved = await service.GetSettingsAsync(1);
+        Assert.Equal("world", saved.LastLocation);
+        Assert.Equal(320f, saved.LastWorldX);
+        Assert.Equal(480f, saved.LastWorldY);
+
+        await service.UpdateSettingsAsync(new UserSettings { UserId = 1, LastLocation = "moon" });
+        Assert.Equal("house", (await service.GetSettingsAsync(1)).LastLocation);
+    }
 }

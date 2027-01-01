@@ -74,6 +74,10 @@ namespace mypetpal.dbContext
                 .Property(u => u.LastFloor)
                 .HasDefaultValue(1);
 
+            modelBuilder.Entity<UserSettings>()
+                .Property(u => u.LastLocation)
+                .HasDefaultValue(mypetpal.Models.UserSettings.LocationHouse);
+
             modelBuilder.Entity<VisitInvitation>()
                 .HasKey(v => v.Id);
 
