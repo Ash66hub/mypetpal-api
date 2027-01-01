@@ -49,6 +49,26 @@ public class UserSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateSettings_RemembersWhichWorldAndNormalizesInvalidIds()
+    {
+        await SeedUser(1);
+        await using var ctx = _db.NewContext();
+        var service = new UserSettingsService(ctx);
+
+        await service.UpdateSettingsAsync(new UserSettings { UserId = 1 });
+        Assert.Equal("meadow", (await service.GetSettingsAsync(1)).LastWorldId);
+
+        await service.UpdateSettingsAsync(new UserSettings { UserId = 1, LastWorldId = "beach" });
+        Assert.Equal("beach", (await service.GetSettingsAsync(1)).LastWorldId);
+
+        await service.UpdateSettingsAsync(new UserSettings { UserId = 1, LastWorldId = "   " });
+        Assert.Equal("meadow", (await service.GetSettingsAsync(1)).LastWorldId);
+
+        await service.UpdateSettingsAsync(new UserSettings { UserId = 1, LastWorldId = "bad world!" });
+        Assert.Equal("meadow", (await service.GetSettingsAsync(1)).LastWorldId);
+    }
+
+    [Fact]
     public async Task GetSettings_DefaultsLastLocationToHouse()
     {
         await using var ctx = _db.NewContext();

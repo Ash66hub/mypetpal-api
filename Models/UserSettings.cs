@@ -21,6 +21,10 @@ namespace mypetpal.Models
 
         [MaxLength(16)]
         public string LastLocation { get; set; } = LocationHouse; // "house" or "world" (the overworld)
+        public const string HomeWorldId = "meadow"; // The world outside the front door
+
+        [MaxLength(64)]
+        public string LastWorldId { get; set; } = HomeWorldId; // Which overworld the position below is in
         public float LastWorldX { get; set; } = 0f; // Pet position in the overworld, in world-scene px
         public float LastWorldY { get; set; } = 0f;
 

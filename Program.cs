@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql.EntityFrameworkCore.PostgreSQL;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using mypetpal.Data.Content;
 using mypetpal.dbContext;
 using mypetpal.Services;
 using mypetpal.Services.Contracts;
@@ -150,7 +151,10 @@ builder.Services.AddScoped<IProfilePictureStorageService, ProfilePictureStorageS
 builder.Services.AddScoped<IPetService, PetService>();
 builder.Services.AddScoped<IDecorService, DecorService>();
 builder.Services.AddScoped<IUserSettingsService, UserSettingsService>();
+builder.Services.AddSingleton(GameCatalog.Create());
+builder.Services.AddScoped<IProgressService, ProgressService>();
 builder.Services.AddScoped<IExperienceService, ExperienceService>();
+builder.Services.AddScoped<MiniGameExperienceLimit>();
 builder.Services.AddScoped<IFriendshipService, FriendshipService>();
 builder.Services.AddHostedService<PlayerExperienceWorker>();
 builder.Services.AddHttpClient();

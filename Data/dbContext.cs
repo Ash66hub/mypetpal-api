@@ -17,6 +17,8 @@ namespace mypetpal.dbContext
         public DbSet<UserSettings> UserSettings { get; set; }
         public DbSet<VisitInvitation> VisitInvitations { get; set; }
         public DbSet<MiniGameScore> MiniGameScores { get; set; }
+        public DbSet<StoryProgress> StoryProgress { get; set; }
+        public DbSet<BagItem> BagItems { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -78,6 +80,10 @@ namespace mypetpal.dbContext
                 .Property(u => u.LastLocation)
                 .HasDefaultValue(mypetpal.Models.UserSettings.LocationHouse);
 
+            modelBuilder.Entity<UserSettings>()
+                .Property(u => u.LastWorldId)
+                .HasDefaultValue(mypetpal.Models.UserSettings.HomeWorldId);
+
             modelBuilder.Entity<VisitInvitation>()
                 .HasKey(v => v.Id);
 
@@ -86,6 +92,24 @@ namespace mypetpal.dbContext
 
             modelBuilder.Entity<MiniGameScore>()
                 .HasIndex(m => m.UserId);
+
+            modelBuilder.Entity<StoryProgress>()
+                .HasKey(p => new { p.UserId, p.StoryId });
+
+            modelBuilder.Entity<StoryProgress>()
+                .HasOne<User>()
+                .WithMany()
+                .HasForeignKey(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<BagItem>()
+                .HasKey(i => new { i.UserId, i.ItemId });
+
+            modelBuilder.Entity<BagItem>()
+                .HasOne<User>()
+                .WithMany()
+                .HasForeignKey(i => i.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
 
             base.OnModelCreating(modelBuilder);
         }

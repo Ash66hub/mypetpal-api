@@ -10,12 +10,48 @@ namespace mypetpal.Services
     {
         private readonly ApplicationDbContext _db;
         private readonly IHubContext<SocialHub> _socialHubContext;
+        private readonly IHubContext<GameHub> _gameHubContext;
         private static readonly TimeSpan OnlineThreshold = TimeSpan.FromMinutes(1);
 
-        public ExperienceService(ApplicationDbContext db, IHubContext<SocialHub> socialHubContext)
+        public ExperienceService(
+            ApplicationDbContext db,
+            IHubContext<SocialHub> socialHubContext,
+            IHubContext<GameHub> gameHubContext)
         {
             _db = db;
             _socialHubContext = socialHubContext;
+            _gameHubContext = gameHubContext;
+        }
+
+        public async Task<long?> AwardAsync(long userId, int amount, CancellationToken cancellationToken = default)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(amount);
+
+            // Added in the database, as PlayerExperienceWorker may be adding to it at the same time
+            var updated = await _db.Users
+                .Where(u => u.UserId == userId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(u => u.TotalExperience, u => u.TotalExperience + amount), cancellationToken);
+            if (updated == 0)
+            {
+                return null;
+            }
+
+            var total = await _db.Users
+                .Where(u => u.UserId == userId)
+                .Select(u => u.TotalExperience)
+                .FirstAsync(cancellationToken);
+
+            var player = userId.ToString();
+            var game = _gameHubContext.Clients.Group(player);
+            await game.SendAsync("ExperienceUpdated", player, total, cancellationToken);
+
+            var level = Models.User.CalculateLevel(total);
+            if (level > Models.User.CalculateLevel(total - amount))
+            {
+                await game.SendAsync("LeveledUp", player, level, total, cancellationToken);
+            }
+            return total;
         }
 
         public async Task<bool> TouchLastActiveAsync(long userId, CancellationToken cancellationToken = default)

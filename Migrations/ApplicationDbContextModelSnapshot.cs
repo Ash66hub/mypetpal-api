@@ -22,6 +22,28 @@ namespace mypetpal.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("mypetpal.Models.BagItem", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ItemId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("LastRequestId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Quantity")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId", "ItemId");
+
+                    b.ToTable("BagItems");
+                });
+
             modelBuilder.Entity("mypetpal.Models.DecorInstance", b =>
                 {
                     b.Property<long>("Id")
@@ -95,6 +117,12 @@ namespace mypetpal.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("ExperienceEarnedInWindow")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ExperienceWindowStartUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long>("SaveTheJunkHighScore")
                         .HasColumnType("bigint");
 
@@ -160,6 +188,26 @@ namespace mypetpal.Migrations
                         .IsUnique();
 
                     b.ToTable("PetAttributes");
+                });
+
+            modelBuilder.Entity("mypetpal.Models.StoryProgress", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StoryId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("StepId")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("UserId", "StoryId");
+
+                    b.ToTable("StoryProgress");
                 });
 
             modelBuilder.Entity("mypetpal.Models.User", b =>
@@ -256,6 +304,13 @@ namespace mypetpal.Migrations
                     b.Property<float>("LastPetY")
                         .HasColumnType("real");
 
+                    b.Property<string>("LastWorldId")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("meadow");
+
                     b.Property<float>("LastWorldX")
                         .HasColumnType("real");
 
@@ -305,6 +360,24 @@ namespace mypetpal.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("VisitInvitations");
+                });
+
+            modelBuilder.Entity("mypetpal.Models.BagItem", b =>
+                {
+                    b.HasOne("mypetpal.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("mypetpal.Models.StoryProgress", b =>
+                {
+                    b.HasOne("mypetpal.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("mypetpal.Models.UserPet", b =>

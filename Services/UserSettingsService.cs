@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using mypetpal.dbContext;
@@ -8,6 +9,8 @@ namespace mypetpal.Services
 {
     public class UserSettingsService : IUserSettingsService
     {
+        private static readonly Regex ValidWorldId = new(@"^[a-z0-9][a-z0-9-]{0,63}$", RegexOptions.Compiled);
+
         private readonly ApplicationDbContext _context;
 
         public UserSettingsService(ApplicationDbContext context)
@@ -36,6 +39,7 @@ namespace mypetpal.Services
             {
                 settings.LastFloor = Math.Clamp(settings.LastFloor, 1, 2);
                 settings.LastLocation = NormalizeLocation(settings.LastLocation);
+                settings.LastWorldId = NormalizeWorldId(settings.LastWorldId);
                 _context.UserSettings.Add(settings);
             }
             else
@@ -44,6 +48,7 @@ namespace mypetpal.Services
                 existing.LastPetY = settings.LastPetY;
                 existing.LastFloor = Math.Clamp(settings.LastFloor, 1, 2);
                 existing.LastLocation = NormalizeLocation(settings.LastLocation);
+                existing.LastWorldId = NormalizeWorldId(settings.LastWorldId);
                 existing.LastWorldX = settings.LastWorldX;
                 existing.LastWorldY = settings.LastWorldY;
                 existing.LastCameraX = settings.LastCameraX;
@@ -61,5 +66,13 @@ namespace mypetpal.Services
 
         private static string NormalizeLocation(string? location) =>
             location == UserSettings.LocationWorld ? UserSettings.LocationWorld : UserSettings.LocationHouse;
+
+        private static string NormalizeWorldId(string? worldId)
+        {
+            var trimmed = worldId?.Trim();
+            return !string.IsNullOrEmpty(trimmed) && ValidWorldId.IsMatch(trimmed)
+                ? trimmed
+                : UserSettings.HomeWorldId;
+        }
     }
 }

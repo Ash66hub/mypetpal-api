@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using Moq;
 using mypetpal.Auth;
 using mypetpal.Controllers;
 using mypetpal.Models;
 using mypetpal.Services;
+using mypetpal.Services.Contracts;
 using Xunit;
 
 namespace mypetpal.Tests;
@@ -72,7 +74,8 @@ public class SecurityHardeningTests
     {
         using var testDb = new TestDb();
         using var ctx = testDb.NewContext();
-        var controller = new MiniGameScoresController(ctx)
+        var controller = new MiniGameScoresController(ctx, Mock.Of<IExperienceService>(),
+            new MiniGameExperienceLimit(ctx))
         {
             ControllerContext = new ControllerContext
             {
