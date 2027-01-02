@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -60,6 +61,83 @@ public class ProgressTests : IDisposable
     private Task<GameProgress> Load(long userId = 1) => Run(s => s.GetAsync(userId));
     private Task<GameProgress> Advance(string story, string step) => Run(s => s.AdvanceStoryAsync(1, story, step));
     private Task<GameProgress> Collect(string item) => Run(s => s.CollectItemAsync(1, item));
+    private Task<GameProgress> Jump(string story, string step) => Run(s => s.JumpToStepAsync(1, story, step));
+
+    [Fact]
+    public async Task Jump_PlaysTheStepsInBetween_WithoutLevelsOrFinding()
+    {
+        await SeedUser();
+
+        var progress = await Jump("cave", "Open");
+
+        Assert.Equal("Open", progress.Stories["cave"]);
+        // The key was given and used; the shells it took count as found for it
+        Assert.Empty(progress.Bag);
+    }
+
+    [Fact]
+    public async Task Jump_FinishesTheStoriesBefore()
+    {
+        await SeedUser();
+
+        var progress = await Jump("reef", "Start");
+
+        Assert.Equal("Open", progress.Stories["cave"]);
+        Assert.Equal("Start", progress.Stories["reef"]);
+    }
+
+    [Fact]
+    public async Task Jump_GoesBack_UndoingStepsAndLaterStories()
+    {
+        await SeedUser(experience: Level2Experience);
+        await Advance("cave", "HasKey");
+        await Collect("shell");
+        await Collect("shell");
+        await Advance("cave", "Open");
+        await Collect("shell");
+        await Advance("reef", "Paid");
+
+        var progress = await Jump("cave", "HasKey");
+
+        Assert.Equal(new Dictionary<string, string> { ["cave"] = "HasKey" }, progress.Stories);
+        Assert.Equal(new Dictionary<string, int> { ["key"] = 1 }, progress.Bag);
+    }
+
+    [Fact]
+    public async Task Jump_RefusesStepsThatDoNotExist()
+    {
+        await SeedUser();
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Jump("cave", "Nowhere"));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Jump("moon", "Start"));
+    }
+
+    [Fact]
+    public async Task Jump_IsOnlyThereInDevelopment_AndOnlyForYourself()
+    {
+        var service = new Mock<IProgressService>();
+        service.Setup(s => s.JumpToStepAsync(1, "cave", "Open")).ReturnsAsync(new GameProgress(new Dictionary<string, string>(), new Dictionary<string, int>()));
+        DebugProgressController ControllerIn(string environment)
+        {
+            var env = new Mock<IWebHostEnvironment>();
+            env.Setup(e => e.EnvironmentName).Returns(environment);
+            return new DebugProgressController(service.Object, env.Object)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = new ClaimsPrincipal(new ClaimsIdentity(
+                            [new Claim(TokenService.UserIdClaim, "1")], "test"))
+                    }
+                }
+            };
+        }
+        var request = new JumpToStepRequest { StoryId = "cave", StepId = "Open" };
+
+        Assert.IsType<NotFoundResult>((await ControllerIn("Production").JumpToStep(1, request)).Result);
+        Assert.IsType<ForbidResult>((await ControllerIn("Development").JumpToStep(2, request)).Result);
+        Assert.IsType<OkObjectResult>((await ControllerIn("Development").JumpToStep(1, request)).Result);
+    }
 
     [Fact]
     public async Task NewPlayersHaveNothing()
@@ -312,5 +390,47 @@ public class GameCatalogTests : IDisposable
         var progress = await service.GetAsync(1);
         Assert.Equal("Crossed", progress.Stories["meadow"]);
         Assert.Equal(new[] { "boat", "boat-manual" }, progress.Bag.Keys.Order());
+    }
+
+    [Fact]
+    public async Task TheBeachCanBeFinished()
+    {
+        var content = GameCatalog.Create();
+        Assert.Equal(new[] { "meadow", "beach" }, content.Stories.Select(s => s.Id));
+        var story = content.FindStory("beach")!;
+        await using var ctx = _db.NewContext();
+        // Level 10, for the lighthouse stairs
+        ctx.Users.Add(new User { UserId = 1, Id = "u", Username = "u", Email = "u@example.com", TotalExperience = 500 });
+        await ctx.SaveChangesAsync();
+        var service = new ProgressService(ctx, content);
+        for (var i = 0; i < 5; i++) await service.CollectItemAsync(1, "seashell");
+        for (var i = 0; i < 15; i++) await service.CollectItemAsync(1, "driftwood");
+
+        foreach (var step in story.Steps.Skip(1))
+        {
+            await service.AdvanceStoryAsync(1, story.Id, step.Id);
+        }
+
+        var progress = await service.GetAsync(1);
+        Assert.Equal("Departed", progress.Stories["beach"]);
+        Assert.Equal(
+            new[] { "lighthouse-key", "shovel", "tide-chart", "treasure-map" },
+            progress.Bag.Keys.Order());
+    }
+
+    [Fact]
+    public async Task TheLighthouseNeedsLevel10AndTheDriftwood()
+    {
+        var content = GameCatalog.Create();
+        await using var ctx = _db.NewContext();
+        ctx.Users.Add(new User { UserId = 1, Id = "u", Username = "u", Email = "u@example.com", TotalExperience = 100 });
+        await ctx.SaveChangesAsync();
+        var service = new ProgressService(ctx, content);
+        await service.JumpToStepAsync(1, "beach", "LensReturned");
+        for (var i = 0; i < 15; i++) await service.CollectItemAsync(1, "driftwood");
+
+        var tooLow = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.AdvanceStoryAsync(1, "beach", "LighthouseRepaired"));
+        Assert.Contains("level 10", tooLow.Message);
     }
 }

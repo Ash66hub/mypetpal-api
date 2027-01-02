@@ -85,6 +85,90 @@ namespace mypetpal.Services
             return await GetAsync(userId);
         }
 
+        public async Task<GameProgress> JumpToStepAsync(long userId, string storyId, string stepId)
+        {
+            var story = _content.FindStory(storyId)
+                ?? throw new KeyNotFoundException("Unknown story.");
+            var target = story.IndexOf(stepId);
+            if (target < 0)
+            {
+                throw new KeyNotFoundException("Unknown story step.");
+            }
+
+            await SaveWithRetryAsync(async () =>
+            {
+                var started = await _context.StoryProgress
+                    .Where(p => p.UserId == userId)
+                    .ToDictionaryAsync(p => p.StoryId);
+                var bag = await LoadBagAsync(userId);
+                var order = _content.Stories.ToList().FindIndex(s => s.Id == story.Id);
+
+                for (var i = 0; i < _content.Stories.Count; i++)
+                {
+                    var current = _content.Stories[i];
+                    started.TryGetValue(current.Id, out var progress);
+                    var reached = progress == null ? 0 : Math.Max(0, current.IndexOf(progress.StepId));
+
+                    if (i > order)
+                    {
+                        if (progress != null)
+                        {
+                            UndoStory(bag, current, reached);
+                            _context.StoryProgress.Remove(progress);
+                        }
+                        continue;
+                    }
+
+                    var goal = i < order ? current.Steps.Count - 1 : target;
+                    var sign = goal >= reached ? 1 : -1;
+                    var between = current.Steps.Skip(Math.Min(goal, reached) + 1).Take(Math.Abs(goal - reached));
+                    foreach (var step in between)
+                    {
+                        PlayStep(bag, userId, step, sign);
+                    }
+
+                    if (progress == null)
+                    {
+                        progress = new StoryProgress { UserId = userId, StoryId = current.Id };
+                        _context.StoryProgress.Add(progress);
+                    }
+                    progress.StepId = current.Steps[goal].Id;
+                }
+            });
+            return await GetAsync(userId);
+        }
+
+        /// <summary>
+        /// What a step does to the bag (sign 1), or undoes (sign -1). What it takes that's found in the
+        /// world is left alone: it's taken as having been found for it.
+        /// </summary>
+        private void PlayStep(Dictionary<string, BagItem> bag, long userId, StoryStepDefinition step, int sign)
+        {
+            foreach (var amount in step.Gives)
+            {
+                Adjust(bag, userId, amount.ItemId, sign * amount.Quantity);
+            }
+            foreach (var amount in step.Takes)
+            {
+                if (_content.FindItem(amount.ItemId)?.IsCollectable != true)
+                {
+                    Adjust(bag, userId, amount.ItemId, -sign * amount.Quantity);
+                }
+            }
+        }
+
+        private void Adjust(Dictionary<string, BagItem> bag, long userId, string itemId, int change)
+        {
+            if (!bag.TryGetValue(itemId, out var held))
+            {
+                held = new BagItem { UserId = userId, ItemId = itemId };
+                bag.Add(itemId, held);
+                _context.BagItems.Add(held);
+            }
+            var max = _content.FindItem(itemId)!.MaxQuantity;
+            held.Quantity = Math.Clamp(held.Quantity + change, 0, max);
+        }
+
         private void UndoStory(Dictionary<string, BagItem> bag, StoryDefinition story, int reached)
         {
             foreach (var held in bag.Values)

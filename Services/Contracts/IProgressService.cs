@@ -30,5 +30,14 @@ namespace mypetpal.Services.Contracts
         /// sending a reset twice can't reset two stories).
         /// </summary>
         Task<GameProgress> ResetLatestStoryAsync(long userId, string? expectedStoryId = null);
+
+        /// <summary>
+        /// For testing: puts the player at any step of any story, forwards or back. The stories before
+        /// it are finished, the ones after it haven't been started, and the bag changes as if the
+        /// steps in between had been played. Items found in the world are taken as found when a step
+        /// needs them, and levels aren't checked.
+        /// </summary>
+        /// <exception cref="KeyNotFoundException">There is no such story or step.</exception>
+        Task<GameProgress> JumpToStepAsync(long userId, string storyId, string stepId);
     }
 }

@@ -89,12 +89,49 @@ namespace mypetpal.Controllers
                 return BadRequest("Invalid score.");
             }
 
-            var experience = await _experienceLimit.TakeAsync(userId, ExperienceFor(request.Score));
+            return await AwardAsync(userId, ExperienceFor(request.Score));
+        }
+
+        /// <summary>
+        /// The other mini-games, by the id the UI knows them by (MinigameId): how high a score can go
+        /// and what it's worth. The games show the same sums. Adding one needs no migration.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, MiniGameRules> Games =
+            new Dictionary<string, MiniGameRules>
+            {
+                ["crab-race"] = new(MaxScore: 100_000, PointsFor2Exp: 50),
+                ["sandcastle-stack"] = new(MaxScore: 100_000, PointsFor2Exp: 10)
+            };
+
+        // POST: api/MiniGameScores/{userId}/{game}/experience
+        [HttpPost("{userId}/{game}/experience")]
+        public async Task<IActionResult> AwardExperience(long userId, string game, [FromBody] HighScoreRequest request)
+        {
+            if (!User.IsUser(userId)) return Forbid();
+            if (!Games.TryGetValue(game, out var rules)) return NotFound("Unknown mini-game.");
+            if (request == null || request.Score < 0 || request.Score > rules.MaxScore)
+            {
+                return BadRequest("Invalid score.");
+            }
+
+            return await AwardAsync(userId, rules.ExperienceFor(request.Score));
+        }
+
+        private async Task<IActionResult> AwardAsync(long userId, int earned)
+        {
+            var experience = await _experienceLimit.TakeAsync(userId, earned);
             var total = await _experienceService.AwardAsync(userId, experience);
             return total == null
                 ? NotFound()
                 : Ok(new { experience, totalExperience = total });
         }
+    }
+
+    /// <summary>A mini-game's limits: 2 EXP for every `PointsFor2Exp` points, up to the most a round can give.</summary>
+    public record MiniGameRules(long MaxScore, int PointsFor2Exp)
+    {
+        public int ExperienceFor(long score) =>
+            (int)Math.Min(MiniGameScoresController.MaxExperiencePerRound, score / PointsFor2Exp * 2);
     }
 
     public class HighScoreRequest

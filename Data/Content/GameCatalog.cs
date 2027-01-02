@@ -13,12 +13,22 @@ namespace mypetpal.Data.Content
                 new("borrowed-map"),
                 new("special-treat"),
                 new("boat-manual"),
-                new("boat")
+                new("boat"),
+                new("seashell", MaxQuantity: 99, IsCollectable: true),
+                new("tide-chart"),
+                new("lighthouse-key"),
+                new("driftwood", MaxQuantity: 99, IsCollectable: true),
+                new("message-bottle"),
+                new("map-piece", MaxQuantity: 3),
+                new("treasure-map"),
+                new("shovel"),
+                new("lighthouse-lens")
             ],
             // In the order they're played
             stories:
             [
-                MeadowStory.Definition
+                MeadowStory.Definition,
+                BeachStory.Definition
             ]);
     }
 }

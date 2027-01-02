@@ -20,4 +20,10 @@ namespace mypetpal.Models
     {
         public string StepId { get; set; } = string.Empty;
     }
+
+    public class JumpToStepRequest
+    {
+        public string StoryId { get; set; } = string.Empty;
+        public string StepId { get; set; } = string.Empty;
+    }
 }
