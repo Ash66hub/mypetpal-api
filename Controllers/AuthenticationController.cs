@@ -127,16 +127,21 @@ namespace mypetpal.Controllers
                 return Unauthorized("Invalid or expired Supabase session.");
             }
 
-            if (!string.Equals(supabaseUser.AppMetadata?.Provider, "google", StringComparison.OrdinalIgnoreCase))
-            {
-                return BadRequest("This endpoint supports Google sign-in only.");
-            }
-
             var email = supabaseUser.Email.Trim();
 
-            // The account email can be edited in Supabase. The one on the Google identity can't.
+            // Accept any Supabase user that has a verified Google identity matching this email,
+            // even if their account was originally created via email/password (where
+            // app_metadata.provider stays "email").
             if (!HasGoogleIdentity(supabaseUser, email))
             {
+                _logger.LogWarning(
+                    "Google sign-in rejected for {Email}: provider={Provider}, identities={Identities}",
+                    email,
+                    supabaseUser.AppMetadata?.Provider ?? "(null)",
+                    supabaseUser.Identities == null
+                        ? 0
+                        : supabaseUser.Identities.Count
+                );
                 return Unauthorized("The Google account does not match this email.");
             }
 
