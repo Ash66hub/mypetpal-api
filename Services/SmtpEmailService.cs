@@ -55,11 +55,12 @@ namespace mypetpal.Services
                 }
 
                 await client.SendMailAsync(message);
+                _logger.LogInformation("Password reset email dispatched via SMTP.");
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to send password reset email to {Email}", toEmail);
+                _logger.LogError(ex, "Failed to send password reset email via SMTP.");
                 return false;
             }
         }

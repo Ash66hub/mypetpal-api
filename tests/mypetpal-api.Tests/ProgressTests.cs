@@ -325,7 +325,9 @@ public class ProgressTests : IDisposable
         service.Setup(s => s.AdvanceStoryAsync(1, "cave", "Open"))
             .ThrowsAsync(new InvalidOperationException("Not yet."));
         service.Setup(s => s.CollectItemAsync(1, "nothing", null)).ThrowsAsync(new KeyNotFoundException());
-        var controller = new ProgressController(service.Object)
+        var controller = new ProgressController(
+            service.Object,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ProgressController>.Instance)
         {
             ControllerContext = new ControllerContext
             {

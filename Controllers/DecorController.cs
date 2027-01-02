@@ -12,10 +12,12 @@ namespace mypetpal.Controllers
     public class DecorController : ControllerBase
     {
         private readonly IDecorService _decorService;
+        private readonly ILogger<DecorController> _logger;
 
-        public DecorController(IDecorService decorService)
+        public DecorController(IDecorService decorService, ILogger<DecorController> logger)
         {
             _decorService = decorService;
+            _logger = logger;
         }
 
         // GET: /Decor?userId={userId}
@@ -38,14 +40,21 @@ namespace mypetpal.Controllers
                     ? parsed
                     : null;
                 var applied = await _decorService.SaveDecorForUserAsync(userId, instances, revision);
-                return applied ? Ok() : Conflict("A newer layout has already been saved.");
+                if (!applied)
+                {
+                    _logger.LogWarning("Decor save conflict for UserId={UserId}, Revision={Revision}", userId, revision);
+                    return Conflict("A newer layout has already been saved.");
+                }
+                return Ok();
             }
             catch (ArgumentException ex)
             {
+                _logger.LogWarning("Decor save rejected for UserId={UserId}: {Reason}", userId, ex.Message);
                 return BadRequest(ex.Message);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _logger.LogError(ex, "Decor save failed unexpectedly for UserId={UserId}", userId);
                 return StatusCode(500, "Unable to save decor right now.");
             }
         }

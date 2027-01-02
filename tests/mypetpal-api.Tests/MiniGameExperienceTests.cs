@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using mypetpal.Auth;
 using mypetpal.Controllers;
@@ -33,8 +34,8 @@ public class MiniGameExperienceTests : IDisposable
         gameHub.Setup(h => h.Clients).Returns(clients.Object);
 
         await using var ctx = _db.NewContext();
-        var service = new ExperienceService(ctx, Mock.Of<IHubContext<SocialHub>>(), gameHub.Object);
-        var controller = new MiniGameScoresController(ctx, service, new MiniGameExperienceLimit(ctx))
+        var service = new ExperienceService(ctx, Mock.Of<IHubContext<SocialHub>>(), gameHub.Object, NullLogger<ExperienceService>.Instance);
+        var controller = new MiniGameScoresController(ctx, service, new MiniGameExperienceLimit(ctx), NullLogger<MiniGameScoresController>.Instance)
         {
             ControllerContext = new ControllerContext
             {

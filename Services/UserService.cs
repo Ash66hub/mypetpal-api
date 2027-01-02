@@ -47,6 +47,8 @@ namespace mypetpal.Services
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
+            _logger.LogInformation("Created user account: UserId={UserId}, Username={Username}", user.UserId, user.Username);
+
             return user;
         }
 
@@ -151,7 +153,7 @@ namespace mypetpal.Services
                 user.Password = BCrypt.Net.BCrypt.HashPassword(password);
             }
 
-            _logger.LogInformation($"Update User {userId}");
+            _logger.LogInformation("Updated UserId={UserId}, Username={Username}", userId, user.Username);
 
             await _context.SaveChangesAsync();
 
@@ -204,7 +206,7 @@ namespace mypetpal.Services
                 return false;
             }
 
-            _logger.LogInformation($"Deleting User {userId}");
+            _logger.LogInformation("Deleting UserId={UserId}, Username={Username}", userId, user.Username);
 
             _context.Users.Remove(user);
             await _context.SaveChangesAsync();
@@ -220,7 +222,7 @@ namespace mypetpal.Services
                 user.RefreshToken = TokenService.HashRefreshToken(refreshToken);
                 user.RefreshTokenExpiresAtUtc = DateTime.UtcNow.AddDays(30);
 
-                _logger.LogInformation("Saving refresh token");
+                _logger.LogInformation("Saving refresh token for UserId={UserId}", userId);
 
                 _context.Users.Update(user);
                 await _context.SaveChangesAsync();

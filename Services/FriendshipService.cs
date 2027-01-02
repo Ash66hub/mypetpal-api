@@ -11,11 +11,16 @@ namespace mypetpal.Services
     {
         private readonly ApplicationDbContext _db;
         private readonly IHubContext<GameHub> _gameHubContext;
+        private readonly ILogger<FriendshipService> _logger;
 
-        public FriendshipService(ApplicationDbContext db, IHubContext<GameHub> gameHubContext)
+        public FriendshipService(
+            ApplicationDbContext db,
+            IHubContext<GameHub> gameHubContext,
+            ILogger<FriendshipService> logger)
         {
             _db = db;
             _gameHubContext = gameHubContext;
+            _logger = logger;
         }
 
         public async Task<FriendshipRespondResult> RespondToRequestAsync(long requestId, long responderId, bool accept, CancellationToken cancellationToken = default)
@@ -30,6 +35,11 @@ namespace mypetpal.Services
             {
                 _db.Friendships.Remove(request);
                 await _db.SaveChangesAsync(cancellationToken);
+                _logger.LogInformation(
+                    "Friend request declined: RequestId={RequestId}, RequesterUserId={RequesterUserId}, ReceiverUserId={ReceiverUserId}",
+                    requestId,
+                    request.UserId,
+                    request.FriendId);
                 return new FriendshipRespondResult
                 {
                     IsAccepted = false,
@@ -47,6 +57,11 @@ namespace mypetpal.Services
 
             if (countU >= 25 || countF >= 25)
             {
+                _logger.LogWarning(
+                    "Friend request accept blocked by limit: RequestId={RequestId}, RequesterUserId={RequesterUserId}, ReceiverUserId={ReceiverUserId}",
+                    requestId,
+                    request.UserId,
+                    request.FriendId);
                 return new FriendshipRespondResult { IsFriendLimitReached = true };
             }
 
@@ -70,6 +85,13 @@ namespace mypetpal.Services
             receiver.LastActive = DateTime.UtcNow;
 
             await _db.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation(
+                "Friend request accepted: RequestId={RequestId}, RequesterUserId={RequesterUserId} ({RequesterUsername}), ReceiverUserId={ReceiverUserId} ({ReceiverUsername})",
+                requestId,
+                requester.UserId,
+                requester.Username,
+                receiver.UserId,
+                receiver.Username);
 
             await _gameHubContext.Clients.Group(requester.UserId.ToString())
                 .SendAsync("ExperienceUpdated", requester.UserId.ToString(), requester.TotalExperience, cancellationToken);
@@ -81,12 +103,14 @@ namespace mypetpal.Services
 
             if (requesterNewLevel > requesterOldLevel)
             {
+                _logger.LogInformation("User leveled up: UserId={UserId}, Username={Username}, NewLevel={Level}, TotalExperience={TotalExperience}", requester.UserId, requester.Username, requesterNewLevel, requester.TotalExperience);
                 await _gameHubContext.Clients.Group(requester.UserId.ToString())
                     .SendAsync("LeveledUp", requester.UserId.ToString(), requesterNewLevel, requester.TotalExperience, cancellationToken);
             }
 
             if (receiverNewLevel > receiverOldLevel)
             {
+                _logger.LogInformation("User leveled up: UserId={UserId}, Username={Username}, NewLevel={Level}, TotalExperience={TotalExperience}", receiver.UserId, receiver.Username, receiverNewLevel, receiver.TotalExperience);
                 await _gameHubContext.Clients.Group(receiver.UserId.ToString())
                     .SendAsync("LeveledUp", receiver.UserId.ToString(), receiverNewLevel, receiver.TotalExperience, cancellationToken);
             }

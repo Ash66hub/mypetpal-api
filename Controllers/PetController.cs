@@ -16,12 +16,18 @@ namespace mypetpal.Controllers
         private readonly IPetService _petService;
         private readonly IUserService _userService;
         private readonly IHubContext<SocialHub> _hubContext;
+        private readonly ILogger<PetsController> _logger;
 
-        public PetsController(IPetService petService, IUserService userService, IHubContext<SocialHub> hubContext)
+        public PetsController(
+            IPetService petService,
+            IUserService userService,
+            IHubContext<SocialHub> hubContext,
+            ILogger<PetsController> logger)
         {
             _petService = petService;
             _userService = userService;
             _hubContext = hubContext;
+            _logger = logger;
         }
 
         // POST: /Pets 
@@ -42,14 +48,22 @@ namespace mypetpal.Controllers
                 if (!User.IsUser(resolvedUserId.Value)) return Forbid();
 
                 var newPet = await _petService.CreatePetAsync(petAttributes, resolvedUserId.Value);
+                _logger.LogInformation(
+                    "Pet created: UserId={UserId}, PetId={PetId}, PetName={PetName}, PetType={PetType}",
+                    resolvedUserId.Value,
+                    newPet.PetId,
+                    newPet.PetName,
+                    newPet.PetType);
                 return CreatedAtAction(nameof(GetPetById), new { petId = newPet.PetId }, newPet);
             }
             catch (ArgumentException ex)
             {
+                _logger.LogWarning("Pet creation rejected: {Reason}", ex.Message);
                 return BadRequest(ex.Message);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _logger.LogError(ex, "Pet creation failed unexpectedly for UserId={UserId}", userId);
                 return StatusCode(500, "Unable to create pet right now.");
             }
         }
@@ -127,6 +141,12 @@ namespace mypetpal.Controllers
                     .Group(SocialHub.RoomGroup(ownerId))
                     .SendAsync("Floor2RoomUpdated", ownerId, pet.Selection?.Floor2RoomKey);
 
+                _logger.LogInformation(
+                    "Floor 2 room updated: UserId={UserId}, PetId={PetId}, PetName={PetName}, RoomKey={RoomKey}",
+                    ownerId,
+                    pet.PetId,
+                    pet.PetName,
+                    pet.Selection?.Floor2RoomKey);
                 return Ok(pet);
             }
             catch (ArgumentException ex)
@@ -151,6 +171,7 @@ namespace mypetpal.Controllers
                 return NotFound();
             }
 
+            _logger.LogInformation("Pet deleted: UserId={UserId}, PetId={PetId}", User.GetUserId(), petId);
             return NoContent();
         }
 

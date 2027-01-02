@@ -27,11 +27,16 @@ namespace mypetpal.Hubs
 
         private readonly mypetpal.dbContext.ApplicationDbContext _db;
         private readonly HubConnections _connections;
+        private readonly ILogger<SocialHub> _logger;
 
-        public SocialHub(mypetpal.dbContext.ApplicationDbContext db, HubConnections connections)
+        public SocialHub(
+            mypetpal.dbContext.ApplicationDbContext db,
+            HubConnections connections,
+            ILogger<SocialHub> logger)
         {
             _db = db;
             _connections = connections;
+            _logger = logger;
         }
 
         public static string RoomGroup(string roomOwnerId) => $"room_{roomOwnerId}";
@@ -129,11 +134,21 @@ namespace mypetpal.Hubs
             userId = Context.RequireSelf(userId);
             if (roomOwnerId != userId && !await IsInvited(roomOwnerId, userId))
             {
+                _logger.LogWarning(
+                    "Unauthorized room join attempt: UserId={UserId}, Username={Username}, RoomOwnerId={RoomOwnerId}",
+                    userId,
+                    Context.Items.TryGetValue(UsernameItem, out var un) ? un : null,
+                    roomOwnerId);
                 throw new HubException("You have not been invited to this room.");
             }
 
             await Groups.AddToGroupAsync(Context.ConnectionId, RoomGroup(roomOwnerId));
             _connections.JoinRoom(Context.ConnectionId, roomOwnerId);
+            _logger.LogInformation(
+                "User joined room: UserId={UserId}, Username={Username}, RoomOwnerId={RoomOwnerId}",
+                userId,
+                Context.Items.TryGetValue(UsernameItem, out var username) ? username : null,
+                roomOwnerId);
             
             // Notify everyone already in the room (especially the host) that a new user joined
             await Clients.GroupExcept(RoomGroup(roomOwnerId), Context.ConnectionId)
@@ -144,8 +159,10 @@ namespace mypetpal.Hubs
         {
             if (!_connections.LeaveRoom(Context.ConnectionId, roomOwnerId)) return;
 
+            var callerId = Context.GetCallerId();
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, RoomGroup(roomOwnerId));
-            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("UserLeftRoom", Context.GetCallerId());
+            await Clients.Group(RoomGroup(roomOwnerId)).SendAsync("UserLeftRoom", callerId);
+            _logger.LogInformation("User left room: UserId={UserId}, RoomOwnerId={RoomOwnerId}", callerId, roomOwnerId);
         }
 
         public async Task SyncPetPosition(string roomOwnerId, double x, double y, string userId, int floor)
@@ -203,6 +220,7 @@ namespace mypetpal.Hubs
                 .ExecuteUpdateAsync(s => s.SetProperty(v => v.Status, InvitationStatus.Expired));
 
             await _connections.EvictFromRoomAsync(roomOwnerId, guestId.ToString());
+            _logger.LogInformation("Guest kicked from room: RoomOwnerId={RoomOwnerId}, GuestUserId={GuestUserId}", roomOwnerId, guestId);
         }
 
         private void RequireInRoom(string roomOwnerId)

@@ -64,6 +64,16 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, _) =>
+    {
+        var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("RateLimiter");
+        logger.LogWarning(
+            "Rate limit rejected request: {Method} {Path}",
+            context.HttpContext.Request.Method,
+            context.HttpContext.Request.Path.Value);
+        return ValueTask.CompletedTask;
+    };
 
     static string GetClientIp(HttpContext context) =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -200,9 +210,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             },
             OnTokenValidated = async context =>
             {
+                var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("JwtAuth");
                 var userId = context.Principal.GetUserId();
                 if (userId == null)
                 {
+                    logger.LogWarning(
+                        "JWT rejected: missing userId claim on {Path}",
+                        context.HttpContext.Request.Path.Value);
                     context.Fail("The token does not identify a user.");
                     return;
                 }
@@ -215,11 +230,49 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
 
                 var stamp = context.Principal?.FindFirst(TokenService.StampClaim)?.Value;
-                if (passwordHash == null
-                    || !services.GetRequiredService<TokenService>().IsStampValid(userId.Value, passwordHash, stamp))
+                if (passwordHash == null)
                 {
+                    logger.LogWarning(
+                        "JWT rejected: user not found for UserId={UserId} on {Path}",
+                        userId.Value,
+                        context.HttpContext.Request.Path.Value);
+                    context.Fail("The session is no longer valid.");
+                    return;
+                }
+
+                if (!services.GetRequiredService<TokenService>().IsStampValid(userId.Value, passwordHash, stamp))
+                {
+                    logger.LogWarning(
+                        "JWT rejected: invalid security stamp for UserId={UserId} on {Path}",
+                        userId.Value,
+                        context.HttpContext.Request.Path.Value);
                     context.Fail("The session is no longer valid.");
                 }
+            },
+            OnAuthenticationFailed = context =>
+            {
+                var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("JwtAuth");
+                logger.LogWarning(
+                    "JWT authentication failed on {Path}: {ErrorType} - {Reason}",
+                    context.HttpContext.Request.Path.Value,
+                    context.Exception.GetType().Name,
+                    context.Exception.Message);
+                return Task.CompletedTask;
+            },
+            OnChallenge = context =>
+            {
+                if (context.AuthenticateFailure != null || !string.IsNullOrEmpty(context.Error))
+                {
+                    var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("JwtAuth");
+                    logger.LogWarning(
+                        "JWT challenge issued on {Path}: error={Error}, failure={FailureType}",
+                        context.HttpContext.Request.Path.Value,
+                        context.Error ?? "(none)",
+                        context.AuthenticateFailure?.GetType().Name ?? "(none)");
+                }
+                return Task.CompletedTask;
             }
         };
     });
@@ -244,7 +297,23 @@ app.Use(async (context, next) =>
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     context.Response.Headers["X-Frame-Options"] = "DENY";
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    await next();
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("UnhandledException");
+        // Log Path only (never QueryString, which carries SignalR access_token).
+        logger.LogError(
+            ex,
+            "Unhandled exception on {Method} {Path} (TraceId={TraceId})",
+            context.Request.Method,
+            context.Request.Path.Value,
+            context.TraceIdentifier);
+        throw;
+    }
 });
 
 if (app.Environment.IsDevelopment())
@@ -274,9 +343,13 @@ if (app.Environment.IsProduction())
 {
     using (var scope = app.Services.CreateScope())
     {
+        var startupLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+        startupLogger.LogInformation("Applying database migrations...");
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         db.Database.Migrate();
+        startupLogger.LogInformation("Database migrations applied.");
     }
 }
 
+app.Logger.LogInformation("MyPetPal API starting in {Environment} mode.", app.Environment.EnvironmentName);
 app.Run();

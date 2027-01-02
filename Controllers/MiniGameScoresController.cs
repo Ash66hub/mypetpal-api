@@ -17,15 +17,18 @@ namespace mypetpal.Controllers
         private readonly ApplicationDbContext _context;
         private readonly IExperienceService _experienceService;
         private readonly MiniGameExperienceLimit _experienceLimit;
+        private readonly ILogger<MiniGameScoresController> _logger;
 
         public MiniGameScoresController(
             ApplicationDbContext context,
             IExperienceService experienceService,
-            MiniGameExperienceLimit experienceLimit)
+            MiniGameExperienceLimit experienceLimit,
+            ILogger<MiniGameScoresController> logger)
         {
             _context = context;
             _experienceService = experienceService;
             _experienceLimit = experienceLimit;
+            _logger = logger;
         }
 
         [HttpGet("{userId}")]
@@ -62,10 +65,12 @@ namespace mypetpal.Controllers
             {
                 score = new MiniGameScore { UserId = userId, SaveTheJunkHighScore = request.Score };
                 _context.MiniGameScores.Add(score);
+                _logger.LogInformation("New mini-game high score: UserId={UserId}, Game={Game}, Score={Score}", userId, "save-the-junk", request.Score);
             }
             else if (request.Score > score.SaveTheJunkHighScore)
             {
                 score.SaveTheJunkHighScore = request.Score;
+                _logger.LogInformation("New mini-game high score: UserId={UserId}, Game={Game}, Score={Score}", userId, "save-the-junk", request.Score);
             }
 
             await _context.SaveChangesAsync();
@@ -89,7 +94,7 @@ namespace mypetpal.Controllers
                 return BadRequest("Invalid score.");
             }
 
-            return await AwardAsync(userId, ExperienceFor(request.Score));
+            return await AwardAsync(userId, "save-the-junk", request.Score, ExperienceFor(request.Score));
         }
 
         /// <summary>
@@ -108,22 +113,37 @@ namespace mypetpal.Controllers
         public async Task<IActionResult> AwardExperience(long userId, string game, [FromBody] HighScoreRequest request)
         {
             if (!User.IsUser(userId)) return Forbid();
-            if (!Games.TryGetValue(game, out var rules)) return NotFound("Unknown mini-game.");
+            if (!Games.TryGetValue(game, out var rules))
+            {
+                _logger.LogWarning("Unknown mini-game EXP request: UserId={UserId}, Game={Game}", userId, game);
+                return NotFound("Unknown mini-game.");
+            }
             if (request == null || request.Score < 0 || request.Score > rules.MaxScore)
             {
                 return BadRequest("Invalid score.");
             }
 
-            return await AwardAsync(userId, rules.ExperienceFor(request.Score));
+            return await AwardAsync(userId, game, request.Score, rules.ExperienceFor(request.Score));
         }
 
-        private async Task<IActionResult> AwardAsync(long userId, int earned)
+        private async Task<IActionResult> AwardAsync(long userId, string game, long score, int earned)
         {
             var experience = await _experienceLimit.TakeAsync(userId, earned);
             var total = await _experienceService.AwardAsync(userId, experience);
-            return total == null
-                ? NotFound()
-                : Ok(new { experience, totalExperience = total });
+            if (total == null)
+            {
+                return NotFound();
+            }
+
+            _logger.LogInformation(
+                "Mini-game EXP awarded: UserId={UserId}, Game={Game}, Score={Score}, Earned={Earned}, Awarded={Awarded}, TotalExperience={TotalExperience}",
+                userId,
+                game,
+                score,
+                earned,
+                experience,
+                total);
+            return Ok(new { experience, totalExperience = total });
         }
     }
 

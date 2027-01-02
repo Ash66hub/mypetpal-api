@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using mypetpal.Auth;
 using mypetpal.Controllers;
@@ -25,7 +26,7 @@ public class ControllerTests
         var hubContext = new Mock<IHubContext<SocialHub>>();
         hubContext.Setup(h => h.Clients).Returns(hubClients.Object);
 
-        var controller = new PetsController(petService.Object, Mock.Of<IUserService>(), hubContext.Object)
+        var controller = new PetsController(petService.Object, Mock.Of<IUserService>(), hubContext.Object, NullLogger<PetsController>.Instance)
         {
             ControllerContext = new ControllerContext
             {

@@ -11,16 +11,19 @@ namespace mypetpal.Services
         private readonly ApplicationDbContext _db;
         private readonly IHubContext<SocialHub> _socialHubContext;
         private readonly IHubContext<GameHub> _gameHubContext;
+        private readonly ILogger<ExperienceService> _logger;
         private static readonly TimeSpan OnlineThreshold = TimeSpan.FromMinutes(1);
 
         public ExperienceService(
             ApplicationDbContext db,
             IHubContext<SocialHub> socialHubContext,
-            IHubContext<GameHub> gameHubContext)
+            IHubContext<GameHub> gameHubContext,
+            ILogger<ExperienceService> logger)
         {
             _db = db;
             _socialHubContext = socialHubContext;
             _gameHubContext = gameHubContext;
+            _logger = logger;
         }
 
         public async Task<long?> AwardAsync(long userId, int amount, CancellationToken cancellationToken = default)
@@ -49,6 +52,7 @@ namespace mypetpal.Services
             var level = Models.User.CalculateLevel(total);
             if (level > Models.User.CalculateLevel(total - amount))
             {
+                _logger.LogInformation("User leveled up: UserId={UserId}, NewLevel={Level}, TotalExperience={TotalExperience}", userId, level, total);
                 await game.SendAsync("LeveledUp", player, level, total, cancellationToken);
             }
             return total;

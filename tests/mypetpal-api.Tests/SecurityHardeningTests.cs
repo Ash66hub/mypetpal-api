@@ -75,7 +75,8 @@ public class SecurityHardeningTests
         using var testDb = new TestDb();
         using var ctx = testDb.NewContext();
         var controller = new MiniGameScoresController(ctx, Mock.Of<IExperienceService>(),
-            new MiniGameExperienceLimit(ctx))
+            new MiniGameExperienceLimit(ctx),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MiniGameScoresController>.Instance)
         {
             ControllerContext = new ControllerContext
             {

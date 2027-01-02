@@ -14,6 +14,7 @@ namespace mypetpal.Controllers
     {
         private readonly IUserService _userService;
         private readonly IExperienceService _experienceService;
+        private readonly ILogger<UsersController> _logger;
 
         private UserDto MapToDto(User user, bool includeEmail = false)
         {
@@ -32,10 +33,14 @@ namespace mypetpal.Controllers
             };
         }
 
-        public UsersController(IUserService userService, IExperienceService experienceService)
+        public UsersController(
+            IUserService userService,
+            IExperienceService experienceService,
+            ILogger<UsersController> logger)
         {
             _userService = userService;
             _experienceService = experienceService;
+            _logger = logger;
         }
 
         // POST: User (Create new user)
@@ -46,16 +51,22 @@ namespace mypetpal.Controllers
         {
             if (!IsPasswordValid(user.Password))
             {
+                _logger.LogWarning("Signup failed for Username={Username}: weak password.", user.Username);
                 return BadRequest("Password must be at least 12 characters and include both letters and numbers.");
             }
 
             try
             {
                 var createdUser = await _userService.CreateNewUser(user.Username, user.Email, user.Password);
+                _logger.LogInformation(
+                    "Signup succeeded: UserId={UserId}, Username={Username}",
+                    createdUser.UserId,
+                    createdUser.Username);
                 return CreatedAtAction(nameof(GetUserById), new { userId = createdUser.UserId }, MapToDto(createdUser, true));
             }
             catch (ArgumentException ex)
             {
+                _logger.LogWarning("Signup conflict for Username={Username}: {Reason}", user.Username, ex.Message);
                 return Conflict(ex.Message); // Handle conflict if username or email already exists
             }
         }
@@ -123,6 +134,7 @@ namespace mypetpal.Controllers
             try
             {
                 var updated = await _userService.UpdateProfilePicture(userId, file);
+                _logger.LogInformation("Profile picture updated for UserId={UserId}, Username={Username}", updated.UserId, updated.Username);
                 return Ok(MapToDto(updated, true));
             }
             catch (KeyNotFoundException)
@@ -131,6 +143,7 @@ namespace mypetpal.Controllers
             }
             catch (InvalidOperationException ex)
             {
+                _logger.LogWarning("Profile picture update rejected for UserId={UserId}: {Reason}", userId, ex.Message);
                 return BadRequest(ex.Message);
             }
         }
